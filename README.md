@@ -59,9 +59,9 @@ What will not work, on this or any Wine-based app:
 
 You need:
 
-- An Apple Silicon Mac with macOS 14 or later
+- An Apple Silicon Mac. The app targets macOS 14 and later; it has been built and tested on macOS 27 only.
 - Rosetta 2 (`softwareupdate --install-rosetta`), because Windows programs and this Wine are Intel code
-- Xcode 16 or later, or its command line tools, to build the app
+- Xcode, to build the app. It was built with Xcode 27.2 (Swift 6.4). Apple's command line tools on their own are not enough; if `./build.sh` fails on SwiftUI macros, run `sudo xcode-select -s /Applications/Xcode.app`.
 
 Build and open it:
 
