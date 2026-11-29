@@ -1,0 +1,130 @@
+import DecanterCore
+import SwiftUI
+
+/// The app's Settings window: which Wine runtime is used and where bottles live.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                if let rt = model.runtime {
+                    LabeledContent("Path") {
+                        Text(rt.root.path)
+                            .textSelection(.enabled)
+                            .lineLimit(2).truncationMode(.middle)
+                    }
+                    LabeledContent("Version", value: model.runtimeVersion.map(WineRuntime.shortVersion) ?? "Unknown")
+                    LabeledContent("Found by", value: rt.source.displayName)
+                    if let arch = model.runtimeArchitecture {
+                        LabeledContent("Architecture", value: archText(arch))
+                    }
+                } else {
+                    Label("No Wine runtime found. Choose the folder that contains bin/wine.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                HStack {
+                    Button("Choose Folder…") { model.chooseRuntimeFolder() }
+                    if model.preferences.wineRoot != nil {
+                        Button("Use Automatic") { model.setRuntimeFolder(nil) }
+                            .help("Forget the chosen folder and search the usual places")
+                    }
+                    if let rt = model.runtime {
+                        Button("Show in Finder") { model.revealInFinder(rt.root) }
+                    }
+                    Spacer()
+                    Button("Check Again") { model.reloadRuntime() }
+                }
+            } header: {
+                Text("Wine Runtime")
+            } footer: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Searched in this order:")
+                    Text("1. The \(AppInfo.runtimeEnvironmentKey) environment variable")
+                    Text("2. The folder chosen here\(model.preferences.wineRoot.map { " (\($0))" } ?? "")")
+                    Text("3. Wine inside the app (Contents/Resources/wine)")
+                    Text("4. runtime/wine next to the app’s source folder, for development")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section {
+                GamingEngineStatus(compact: false)
+            } header: {
+                Text("Gaming Engine")
+            } footer: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("An open-source Wine 11 build with the DXMT graphics layer, which draws Direct3D 10 and 11 games with Metal. Each part is checked against a known checksum before it is used.")
+                    ForEach(EngineCatalog.gaming.parts, id: \.name) { part in
+                        Text("• \(part.name): \(part.license). \(part.madeBy).")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Section("Bottles") {
+                LabeledContent("Folder") {
+                    Text(model.store.bottlesFolder.path)
+                        .textSelection(.enabled)
+                        .lineLimit(2).truncationMode(.middle)
+                }
+                Button("Show in Finder") {
+                    try? model.store.ensureFolders()
+                    model.revealInFinder(model.store.bottlesFolder)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func archText(_ arch: String) -> String {
+        if arch == "x86_64" && Rosetta.isAppleSilicon {
+            return Rosetta.isInstalled ? "Intel (runs with Rosetta 2)" : "Intel — Rosetta 2 is not installed"
+        }
+        return arch == "arm64" ? "Apple silicon" : arch
+    }
+}
+
+/// Shows whether the gaming engine is installed, with a button to download it.
+struct GamingEngineStatus: View {
+    @Environment(AppModel.self) private var model
+    let compact: Bool
+
+    var body: some View {
+        let descriptor = EngineCatalog.gaming
+        VStack(alignment: .leading, spacing: 8) {
+            if let engine = model.gamingEngine {
+                Label(compact ? "The gaming engine is installed." : "Installed", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                if !compact {
+                    LabeledContent("Location") {
+                        Text(engine.root.path).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+                    }
+                    LabeledContent("Graphics", value: engine.supportedGraphics.map(\.displayName).joined(separator: ", "))
+                    Button("Show in Finder") { model.revealInFinder(engine.root) }
+                }
+            } else if let state = model.engineInstall, state.failed == nil {
+                ProgressView(value: state.fraction) { Text(state.message).font(.callout) }
+                    .accessibilityLabel("Installing the gaming engine")
+                    .accessibilityValue("\(Int(state.fraction * 100)) percent, \(state.message)")
+            } else {
+                if let failed = model.engineInstall?.failed {
+                    Label(failed, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Games need the gaming engine. It is a one-time download of about \(descriptor.downloadSize / 1_048_576) MB.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(model.engineInstall?.failed == nil ? "Download Gaming Engine" : "Try Again") {
+                    model.installGamingEngine()
+                }
+            }
+        }
+    }
+}

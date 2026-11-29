@@ -1,0 +1,18 @@
+.DS_Store
+
+# Wine itself and build output
+runtime/
+.build/
+build/
+*.dxvk-cache
+
+# Working files from the tools used to build the app
+agent-session.jsonl
+build-activity.log
+usage.json
+craft.json
+feed.json
+capture/
+checks/
+inbox/
+investigation.cany/
