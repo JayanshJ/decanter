@@ -217,6 +217,40 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(parsed, link)
     }
 
+    func testShortcutWithANullForArgumentsHasNoArguments() throws {
+        // What the Rockstar Games Launcher installer writes: an "empty" argument string of one null.
+        let written = ShellLink(
+            targetPath: #"C:\Program Files\Rockstar Games\Launcher\LauncherPatcher.exe"#,
+            workingDirectory: "C:\\Program Files\\Rockstar Games\\Launcher\\\u{0}junk", arguments: "\u{0}")
+        let parsed = try ShellLink.parse(written.encoded())
+        XCTAssertEqual(parsed.arguments, "")
+        XCTAssertEqual(parsed.workingDirectory, #"C:\Program Files\Rockstar Games\Launcher\"#)
+        XCTAssertEqual(WineController.splitWindowsArguments("\u{0}"), [])
+        XCTAssertEqual(WineController.splitWindowsArguments("-a\u{0} \"b c\""), ["-a", "b c"])
+    }
+
+    func testAWebPageNamedLikeAnInstallerIsRefusedWithAReason() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("files-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func file(_ name: String, _ bytes: [UInt8]) throws -> URL {
+            let url = dir.appendingPathComponent(name)
+            try Data(bytes).write(to: url)
+            return url
+        }
+        let page = try file("Setup.msi", Array("<!DOCTYPE html><html><head><title>Just a moment</title>".utf8))
+        XCTAssertTrue(WineController.problem(withFile: page)?.contains("web page") == true)
+        let realMSI = try file("Real.msi", [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0])
+        XCTAssertNil(WineController.problem(withFile: realMSI))
+        let realEXE = try file("Real.exe", [0x4D, 0x5A, 0x90, 0])
+        XCTAssertNil(WineController.problem(withFile: realEXE))
+        let cut = try file("Cut.exe", [0x00, 0x01, 0x02])
+        XCTAssertTrue(WineController.problem(withFile: cut)?.contains("not a Windows program") == true)
+        XCTAssertTrue(WineController.problem(withFile: try file("Empty.exe", []))?.contains("empty") == true)
+        // Scripts and shortcuts are not judged.
+        XCTAssertNil(WineController.problem(withFile: try file("run.bat", Array("echo hi".utf8))))
+    }
+
     func testRejectsOtherFiles() {
         XCTAssertThrowsError(try ShellLink.parse(Data("hello world, not a shortcut at all......".utf8)))
         XCTAssertThrowsError(try ShellLink.parse(Data()))
@@ -482,6 +516,7 @@ final class EngineTests: XCTestCase {
         XCTAssertNil(Recipe.named("nothing"))
         XCTAssertTrue(Recipe.rockstar.notes.contains { $0.contains("-nobattleye") })
         XCTAssertEqual(Recipe.rockstar.program?.options.environment["WINEMSYNC"], "0")
+        XCTAssertEqual(Recipe.rockstar.program?.otherPaths.count, 1)
     }
 
     func testAppleGraphicsPartsAreFoundForRemoval() throws {
@@ -503,5 +538,214 @@ final class EngineTests: XCTestCase {
         found.forEach { try? fm.removeItem(at: $0) }
         XCTAssertTrue(EngineInstaller.forbiddenItems(in: root, names: names).isEmpty)
         XCTAssertTrue(fm.fileExists(atPath: kept.path))
+    }
+}
+
+final class EpicTests: XCTestCase {
+    func testProgressLine() {
+        let p = EpicClient.parseProgress("[DLManager] INFO: = Progress: 0.81% (1012/125700), Running for 00:00:35, ETA: 01:12:14")
+        XCTAssertEqual(p?.fraction ?? 0, 0.0081, accuracy: 0.00001)
+        XCTAssertEqual(p?.timeLeft, "01:12:14")
+        XCTAssertNil(EpicClient.parseProgress("[DLManager] INFO:  - Downloaded: 649.44 MiB, Written: 723.78 MiB"))
+    }
+
+    func testDownloadStateFromTheLog() {
+        let running = """
+            [DLManager] INFO: = Progress: 50.00% (10/20), Running for 00:10:00, ETA: 00:10:00
+            [DLManager] INFO:  - Downloaded: 649.44 MiB, Written: 723.78 MiB
+            [DLManager] INFO:  + Download\t- 18.84 MiB/s (raw) / 18.98 MiB/s (decompressed)
+            """
+        guard case .running(let p) = EpicClient.downloadState(logTail: running, running: true) else { return XCTFail() }
+        XCTAssertEqual(p.fraction, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(p.speed, "18.84 MiB/s")
+
+        // Resumed with half the game already on disk: half of the rest done is three quarters overall.
+        let head = "[cli] INFO: Install size: 1000.00 MiB\n[cli] INFO: Download size: 500.00 MiB (Compression savings: 2.1%)\n"
+        guard case .running(let resumed) = EpicClient.downloadState(logTail: running, running: true, logHead: head)
+        else { return XCTFail() }
+        XCTAssertEqual(resumed.fraction, 0.75, accuracy: 0.0001)
+
+        // Cut off by a restart: the runtime's own warning is not the reason shown.
+        let cut = running + "\nmultiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: leaked"
+        XCTAssertEqual(EpicClient.downloadState(logTail: cut, running: false, logHead: head), .stopped("at 75.0%"))
+        // Being asked to stop is not a complaint.
+        XCTAssertEqual(EpicClient.downloadState(
+            logTail: cut + "\n[DLWorker 6] WARNING: Immediate exit requested, quitting...", running: false, logHead: head),
+            .stopped("at 75.0%"))
+        XCTAssertEqual(EpicClient.downloadState(logTail: cut + "\n[cli] ERROR: Not enough disk space", running: false),
+                       .stopped("Not enough disk space"))
+
+        // Just resumed, before the first progress line: what is already on disk still counts.
+        guard case .running(let fresh) = EpicClient.downloadState(logTail: head, running: true, logHead: head)
+        else { return XCTFail() }
+        XCTAssertEqual(fresh.fraction, 0.5, accuracy: 0.0001)
+
+        XCTAssertEqual(EpicClient.downloadState(
+            logTail: "[cli] INFO: Finished installation process in 3600.00 seconds.", running: false), .finished)
+    }
+
+    func testRockstarGamesAreStartedThroughAStandInForEpicsLauncher() throws {
+        let prefix = FileManager.default.temporaryDirectory.appendingPathComponent("decanter-standin-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: prefix) }
+        let system = prefix.appendingPathComponent("drive_c/windows/system32")
+        try FileManager.default.createDirectory(at: system, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try WineController.prepareEpicStandIn(in: prefix), "no start program to copy")
+
+        try Data("first".utf8).write(to: system.appendingPathComponent("start.exe"))
+        let standIn = try WineController.prepareEpicStandIn(in: prefix)
+        XCTAssertEqual(standIn.lastPathComponent, "EpicGamesLauncher.exe")
+        XCTAssertEqual(try Data(contentsOf: standIn), Data("first".utf8))
+        // Wine's program changed, as after an engine update: the copy follows.
+        try Data("second".utf8).write(to: system.appendingPathComponent("start.exe"))
+        XCTAssertEqual(try Data(contentsOf: try WineController.prepareEpicStandIn(in: prefix)), Data("second".utf8))
+
+        let game = prefix.appendingPathComponent("drive_c/Games/Red Dead Redemption 2/PlayRDR2.exe")
+        XCTAssertEqual(WineController.epicStandInCommand(standIn: standIn, game: game, prefix: prefix),
+                       [standIn.path, "/wait", #"C:\Games\Red Dead Redemption 2\PlayRDR2.exe"#])
+        XCTAssertEqual(WinePath.windowsPath(for: URL(fileURLWithPath: "/Volumes/Disk/Game/a.exe"), prefix: prefix),
+                       #"Z:\Volumes\Disk\Game\a.exe"#)
+
+        XCTAssertNotNil(EpicGame(appName: "x", title: "Grand Theft Auto V", developer: "Rockstar Games").companion)
+        XCTAssertNil(EpicGame(appName: "y", title: "Another Game", developer: "Someone Else").companion)
+        XCTAssertEqual(EpicGame(appName: "x", title: "Grand Theft Auto V Enhanced", developer: "Rockstar Games").neededArguments,
+                       ["-nobattleye"])
+        XCTAssertEqual(EpicGame(appName: "y", title: "Another Game", developer: "Someone Else").neededArguments, [])
+    }
+
+    func testProcessFamilyIsFoundToTheLastGeneration() {
+        let table = EpicClient.parseProcessTable("  10     1\n  11    10\n  12    11\n  13    11\n  20     1\n  21    20\n")
+        XCTAssertEqual(Set(EpicClient.descendants(of: 10, in: table)), [11, 12, 13])
+        XCTAssertEqual(EpicClient.descendants(of: 13, in: table), [])
+    }
+
+    /// A stand-in client: a parent and two workers that ignore the polite signal, as the real one's did.
+    private func standInClient() throws -> EpicClient {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("decanter-epic-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let client = EpicClient(dataRoot: root)
+        try FileManager.default.createDirectory(at: client.folder, withIntermediateDirectories: true)
+        let script = """
+            #!/bin/sh
+            if [ "$1" = worker ]; then trap "" INT; while :; do sleep 1; done; fi
+            "$0" worker & "$0" worker &
+            wait
+            """
+        try Data((script + "\n").utf8).write(to: client.binary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: client.binary.path)
+        return client
+    }
+
+    /// The two workers of a started stand-in download.
+    private func workers(of pid: Int32, _ client: EpicClient) async throws -> [Int32] {
+        var found: [Int32] = []
+        for _ in 0..<50 where found.count < 2 {
+            try await Task.sleep(for: .milliseconds(100))
+            found = EpicClient.parseProcessTable(
+                try await ProcessRunner.runAsync(URL(fileURLWithPath: "/bin/ps"), ["-axo", "pid=,ppid="]).stdout
+            ).filter { $0.parent == pid && client.isClient($0.pid) }.map(\.pid)
+        }
+        return found
+    }
+
+    private func gone(_ pids: [Int32]) async throws -> Bool {
+        for _ in 0..<20 where pids.contains(where: { kill($0, 0) == 0 }) { try await Task.sleep(for: .milliseconds(100)) }
+        return pids.allSatisfy { kill($0, 0) != 0 }
+    }
+
+    func testStopEndsEveryPartOfADownload() async throws {
+        let client = try standInClient()
+        try client.startInstall(appName: "game", basePath: client.folder.appendingPathComponent("games"))
+        let pid = try XCTUnwrap(client.downloadPID("game"))
+        XCTAssertEqual(getpgid(pid), pid, "the download has its own process group")
+        let family = [pid] + (try await workers(of: pid, client))
+        XCTAssertEqual(family.count, 3, "a parent and two workers")
+        guard case .running = client.downloadState("game") else { return XCTFail("should be running") }
+
+        await client.stopInstall("game", patience: [(SIGINT, 2), (SIGTERM, 4)])
+        XCTAssertTrue(family.allSatisfy { kill($0, 0) != 0 }, "nothing is left running")
+        XCTAssertNotEqual(kill(-pid, 0), 0, "the group is empty")
+        XCTAssertNil(client.downloadPID("game"))
+        if case .running = client.downloadState("game") { XCTFail("should be stopped") }
+    }
+
+    /// The parent is killed from outside and its workers live on. Starting again ends them first.
+    func testWorkersLeftBehindAreEndedBeforeTheNextStart() async throws {
+        let client = try standInClient()
+        let games = client.folder.appendingPathComponent("games")
+        try client.startInstall(appName: "game", basePath: games)
+        let first = try XCTUnwrap(client.downloadPID("game"))
+        let orphans = try await workers(of: first, client)
+        XCTAssertEqual(orphans.count, 2)
+        kill(first, SIGKILL)
+        _ = try await gone([first])
+        XCTAssertTrue(orphans.allSatisfy { kill($0, 0) == 0 }, "the workers outlive their parent")
+
+        try client.startInstall(appName: "game", basePath: games)
+        let orphansGone = try await gone(orphans)
+        XCTAssertTrue(orphansGone)
+        XCTAssertNotNil(client.downloadPID("game"))
+        await client.stopInstall("game", patience: [(SIGTERM, 4)])
+    }
+
+    /// After a restart the recorded process number can belong to any other program.
+    func testAnotherProgramWithTheRecordedNumberIsNotADownload() throws {
+        let client = try standInClient()
+        try FileManager.default.createDirectory(at: client.downloads, withIntermediateDirectories: true)
+        try Data("[DLManager] INFO: = Progress: 50.00% (10/20), Running for 00:10:00, ETA: 00:10:00\n".utf8)
+            .write(to: client.logFile("game"))
+        try Data("\(getpid())\n".utf8).write(to: client.pidFile("game"))
+        XCTAssertNil(client.downloadPID("game"))
+        XCTAssertEqual(client.downloadState("game"), .stopped("at 50.0%"))
+        XCTAssertTrue(EpicClient.commandLine(of: getpid())?.contains("xctest") ?? false)
+    }
+
+    func testAuthorizationCodeIsFoundInWhateverWasPasted() {
+        let code = "0123456789abcdef0123456789ABCDEF"
+        XCTAssertEqual(EpicClient.authorizationCode(in: code), code)
+        XCTAssertEqual(EpicClient.authorizationCode(in: " \(code)\n"), code)
+        XCTAssertEqual(EpicClient.authorizationCode(
+            in: #"{"redirectUrl":"https://localhost/launcher/authorized?code=x","authorizationCode":"\#(code)","sid":null}"#), code)
+        XCTAssertNil(EpicClient.authorizationCode(in: "hello"))
+        XCTAssertNil(EpicClient.authorizationCode(in: code + "ff"))
+    }
+
+    func testReadsTheClientsAnswers() throws {
+        let status = EpicClient.parseStatus(Data(#"{"account": "<not logged in>", "games_available": 0}"#.utf8))
+        XCTAssertFalse(status.signedIn)
+        XCTAssertEqual(EpicClient.parseStatus(Data(#"warning line\n{"account": "Sam", "games_available": 3}"#.utf8)).account, "Sam")
+
+        let games = EpicClient.parseLibrary(Data(#"""
+            [{"app_name": "b1", "app_title": "Zebra Game", "metadata": {"developer": "Studio"}},
+             {"app_name": "a1", "app_title": "Apple Game", "metadata": {}}]
+            """#.utf8))
+        XCTAssertEqual(games.map(\.title), ["Apple Game", "Zebra Game"])
+        XCTAssertEqual(EpicClient.find("a1", in: games)?.title, "Apple Game")
+        XCTAssertEqual(EpicClient.find("zebra", in: games)?.appName, "b1")
+        XCTAssertNil(EpicClient.find("game", in: games), "two games match, so neither is picked")
+
+        let installed = EpicClient.parseInstalled(Data(#"""
+            [{"app_name": "a1", "title": "Apple Game", "install_path": "/x/Games/Apple", "executable": "Play.exe",
+              "version": "1.0", "install_size": 2000000000}]
+            """#.utf8))
+        XCTAssertEqual(installed.first?.installSize, 2_000_000_000)
+
+        let size = EpicClient.parseSize(Data(#"{"game": {}, "manifest": {"download_size": 10, "disk_size": 12, "build_version": "1"}}"#.utf8))
+        XCTAssertEqual(size, EpicSize(download: 10, disk: 12, version: "1"))
+
+        let launch = try XCTUnwrap(EpicClient.parseLaunch(Data(#"""
+            {"game_parameters": ["-a"], "game_executable": "bin\\Play.exe", "game_directory": "/x/Games/Apple",
+             "egl_parameters": ["-AUTH_PASSWORD=secret"], "launch_command": [], "working_directory": "/x/Games/Apple",
+             "user_parameters": ["-b"], "environment": {"K": "V"}}
+            """#.utf8)))
+        XCTAssertEqual(launch.executable.path, "/x/Games/Apple/bin/Play.exe")
+        XCTAssertEqual(launch.arguments, ["-a", "-b", "-AUTH_PASSWORD=secret"])
+        XCTAssertEqual(launch.environment, ["K": "V"])
+        XCTAssertNil(EpicClient.parseLaunch(Data("{}".utf8)))
+    }
+
+    func testDownloadFilesKeepToSafeNames() {
+        let client = EpicClient(dataRoot: URL(fileURLWithPath: "/tmp/x"))
+        XCTAssertEqual(client.logFile("../../etc/passwd").lastPathComponent, "etcpasswd.log")
+        XCTAssertEqual(client.logFile("9d2d0eb64d5c").lastPathComponent, "9d2d0eb64d5c.log")
     }
 }

@@ -12,7 +12,8 @@ enum ScreenshotHost {
     /// Optional extras: which bottle and tab to show, and light or dark appearance.
     static func run(
         output: URL, bottle: String? = nil, tab: String? = nil, appearance: String? = nil, height: Double? = nil,
-        hideLog: Bool = false
+        hideLog: Bool = false, view: String? = nil, seconds: Double? = nil, sample: Bool = false,
+        showLog: Bool = false, width: Double? = nil
     ) -> Never {
         let app = NSApplication.shared
         // An accessory app never becomes active on its own, so the person's focus stays put.
@@ -23,11 +24,22 @@ enum ScreenshotHost {
         model.screenshotMode = true
         model.start()
         if hideLog { model.showLog = false }
+        if showLog { model.showLog = true }
         if let bottle, let match = model.bottles.first(where: { $0.name.caseInsensitiveCompare(bottle) == .orderedSame }) {
             model.selectedBottleID = match.id
         }
         if let tab, let t = DetailTab.allCases.first(where: { $0.rawValue.lowercased() == tab.lowercased() }) {
             model.detailTab = t
+        }
+        // `--sample` shows made-up programs, to see a filled page without installing anything.
+        if sample, let id = model.selectedBottleID, let b = model.selectedBottle {
+            let names = ["Steam", "Rockstar Games Launcher", "Notepad++", "7-Zip File Manager", "Paint.NET",
+                         "Winamp", "Uninstall Winamp"]
+            model.programs[id] = names.map { name in
+                let lnk = b.url.appendingPathComponent("drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/\(name).lnk")
+                return InstalledProgram(id: name, name: name, shortcut: lnk, windowsTarget: "C:\\Program Files\\\(name)\\\(name).exe")
+            }
+            model.refreshProgramsDisabled = true
         }
         switch appearance?.lowercased() {
         case "light": app.appearance = NSAppearance(named: .aqua)
@@ -35,16 +47,25 @@ enum ScreenshotHost {
         default: break
         }
 
-        let hosting = NSHostingController(
-            rootView: ContentView()
-                .environment(model)
-                .frame(minWidth: 820, minHeight: 520))
+        // `--view epic` draws the Epic Games screen on its own, since a sheet cannot be photographed.
+        let root: AnyView
+        if view?.lowercased() == "epic", let id = model.selectedBottleID {
+            root = AnyView(EpicSheet(bottleID: id).environment(model))
+        } else if view?.lowercased() == "newbottle" {
+            root = AnyView(NewBottleSheet().environment(model).padding(.top, 28))
+        } else {
+            root = AnyView(ContentView().environment(model).frame(minWidth: 820, minHeight: 520))
+        }
+        let isEpic = ["epic", "newbottle"].contains(view?.lowercased() ?? "")
+        let hosting = NSHostingController(rootView: root)
         hosting.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.toolbarStyle = .unified
         window.title = model.selectedBottle?.name ?? AppInfo.name
-        window.setContentSize(NSSize(width: 1100, height: min(max(height ?? 720, 520), 3000)))
+        if !isEpic {
+            window.setContentSize(NSSize(width: min(max(width ?? 1100, 820), 3000), height: min(max(height ?? 720, 520), 3000)))
+        }
         window.isReleasedWhenClosed = false
         window.center()
         window.orderFrontRegardless()
@@ -56,7 +77,7 @@ enum ScreenshotHost {
                 frames += 1
                 window.contentView?.needsDisplay = true
                 window.displayIfNeeded()
-                if frames >= 120 {
+                if frames >= Int((seconds ?? 2) * 60) {
                     Self.timer?.invalidate()
                     let code = save(window: window, to: output)
                     exit(code)

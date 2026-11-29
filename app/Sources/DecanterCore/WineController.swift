@@ -248,7 +248,33 @@ public struct WineController: Sendable {
         bottle.settings.programOptions[ProgramOptions.key(forFile: file, in: bottle.prefix)]
     }
 
+    /// Why a file cannot be a Windows program or installer, judged by its first bytes; nil when it looks right.
+    /// Catches a failed download saved under an installer's name, which Wine only answers with a bare error code.
+    public static func problem(withFile file: URL) -> String? {
+        let kind = LaunchKind(fileExtension: file.pathExtension)
+        guard kind == .executable || kind == .installerPackage else { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        let head = [UInt8]((try? handle.read(upToCount: 512)) ?? Data())
+        let name = file.lastPathComponent
+        if head.isEmpty { return "“\(name)” is empty. Download it again." }
+        let looksRight: Bool
+        switch kind {
+        case .installerPackage: looksRight = head.starts(with: [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+        default: looksRight = head.starts(with: [0x4D, 0x5A]) // "MZ"
+        }
+        if looksRight { return nil }
+        let text = String(decoding: head, as: UTF8.self).lowercased()
+        if text.contains("<html") || text.contains("<!doctype") || text.contains("<head") || text.contains("<script") {
+            return "“\(name)” is a web page saved under an installer’s name, not a Windows installer. "
+                + "The download did not go through; get the file again from the maker’s website in your browser."
+        }
+        return "“\(name)” is not a Windows \(kind == .installerPackage ? "installer package" : "program"). "
+            + "The download may be incomplete; get the file again."
+    }
+
     public func start(_ bottle: Bottle, file: URL, arguments: [String] = [], output: Output? = nil) throws -> RunningProcess {
+        if let problem = Self.problem(withFile: file) { throw ProcessError(problem) }
         let wd = file.deletingLastPathComponent()
         let saved = options(for: file, in: bottle)
         let extra = saved.map { Self.splitWindowsArguments($0.arguments) } ?? []
@@ -309,6 +335,8 @@ public struct WineController: Sendable {
         var inQuotes = false
         var hasToken = false
         for ch in line {
+            // A null can never be part of a program argument.
+            if ch == "\u{0}" { continue }
             if ch == "\"" { inQuotes.toggle(); hasToken = true; continue }
             if ch == " " && !inQuotes {
                 if hasToken { result.append(current); current = ""; hasToken = false }

@@ -152,6 +152,27 @@ extension Diagnostics {
         }
     }
 
+    /// `--start <bottle> <program name>`: starts an installed program from its Start Menu shortcut,
+    /// the same way the Programs list does, and waits for it.
+    public static func start(
+        bottleName: String, programName: String, print say: @escaping Say = { print($0) }
+    ) async -> Int32 {
+        guard let (_, bottle) = findBottle(bottleName, say: say) else { return 1 }
+        let programs = ShortcutScanner.scan(prefix: bottle.prefix)
+        guard let program = programs.first(where: { $0.name.caseInsensitiveCompare(programName) == .orderedSame }) else {
+            say("No program called “\(programName)” in “\(bottle.name)”. It has: \(programs.map(\.name).joined(separator: ", "))")
+            return 1
+        }
+        do {
+            let process = try defaultController().start(bottle, program: program) { _, line in say(line) }
+            say("Started \(program.name)")
+            return await process.waitAsync()
+        } catch {
+            say("Could not start \(program.name): \(error.localizedDescription)")
+            return 1
+        }
+    }
+
     /// `--run <bottle> <file> [arguments…]`: starts a program in a bottle and waits for it.
     public static func run(
         bottleName: String, file: String, arguments: [String], print say: @escaping Say = { print($0) }

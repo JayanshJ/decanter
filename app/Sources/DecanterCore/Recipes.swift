@@ -14,6 +14,8 @@ public struct RecipeProgram: Sendable, Hashable {
     /// Path inside the bottle folder, e.g. `drive_c/Program Files/App/app.exe`.
     public var path: String
     public var options: ProgramOptions
+    /// Other programs that get the same options, e.g. the starter that a Start Menu shortcut opens.
+    public var otherPaths: [String] = []
 }
 
 /// A known-good way to set up one launcher or game in a bottle.
@@ -60,12 +62,14 @@ public struct Recipe: Sendable, Hashable, Identifiable {
             name: "Rockstar Games Launcher",
             path: "drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe",
             // The launcher was measured to work with neither msync nor esync, whatever the bottle uses.
-            options: ProgramOptions(environment: ["WINEMSYNC": "0", "WINEESYNC": "0"])),
+            options: ProgramOptions(environment: ["WINEMSYNC": "0", "WINEESYNC": "0"]),
+            // The Start Menu shortcut opens the patcher, which then starts the launcher.
+            otherPaths: ["drive_c/Program Files/Rockstar Games/Launcher/LauncherPatcher.exe"]),
         notes: [
             "Grand Theft Auto V: use the Legacy edition and story mode. Add -nobattleye to the game’s launch arguments (in the launcher: Settings › Grand Theft Auto V › Launch arguments). GTA Online cannot work: its anti-cheat needs a Windows kernel driver.",
-            "If the sign-in window stays empty the first time, choose Quit All Programs in Tools and open the launcher again.",
+            "If the sign-in window stays empty the first time, choose More › Quit All Programs and open the launcher again.",
             "If sign-in fails with “unable to handle your request”, set the Mac’s clock: System Settings › General › Date & Time, with the time zone set automatically.",
-            "If the launcher window stays black, you can switch its graphics to DXVK in its Launch Options to get through sign-in. A game started from the launcher uses the same graphics, and DXVK does not draw games correctly here, so switch back to DXMT and choose Quit All Programs before you press Play.",
+            "If the launcher window stays black, you can switch its graphics to Vulkan (DXVK) in its Launch Options to get through sign-in. A game started from the launcher uses the same graphics, and Vulkan does not draw games correctly here, so switch back to Metal (DXMT) and choose More › Quit All Programs before you press Play.",
         ])
 
     public static let steam = Recipe(
@@ -120,8 +124,10 @@ public struct RecipeRunner: Sendable {
         }
         if let msync = recipe.msync { updated.settings.msync = msync }
         if let program = recipe.program, !program.options.isEmpty {
-            let key = ProgramOptions.key(forFile: bottle.url.appendingPathComponent(program.path), in: bottle.prefix)
-            if updated.settings.programOptions[key] == nil { updated.settings.programOptions[key] = program.options }
+            for path in [program.path] + program.otherPaths {
+                let key = ProgramOptions.key(forFile: bottle.url.appendingPathComponent(path), in: bottle.prefix)
+                if updated.settings.programOptions[key] == nil { updated.settings.programOptions[key] = program.options }
+            }
         }
         for entry in recipe.registry {
             let r = try await controller.run(updated, [

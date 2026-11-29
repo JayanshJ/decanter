@@ -193,10 +193,17 @@ private struct Reader {
             var units: [UInt16] = []
             units.reserveCapacity(count)
             for _ in 0..<count { units.append(try u16()) }
-            return String(decoding: units, as: UTF16.self)
+            return Self.untilNull(String(decoding: units, as: UTF16.self))
         }
         let raw = try bytes(count)
-        return String(bytes: raw, encoding: .windowsCP1252) ?? String(decoding: raw, as: UTF8.self)
+        return Self.untilNull(String(bytes: raw, encoding: .windowsCP1252) ?? String(decoding: raw, as: UTF8.self))
+    }
+
+    /// Some installers write a string's terminating null inside the counted text, or write an
+    /// "empty" string as one null character. Nothing after a null is part of the value.
+    static func untilNull(_ s: String) -> String {
+        guard let end = s.unicodeScalars.firstIndex(of: "\u{0}") else { return s }
+        return String(s.unicodeScalars[..<end])
     }
 }
 

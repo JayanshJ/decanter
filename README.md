@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/tools.png" width="820" alt="A Games bottle in Decanter, showing Windows tools and one-click installs for the Rockstar Games Launcher and Steam">
+  <img src="assets/screenshots/programs.png" width="820" alt="A new game bottle in Decanter: a place to drop a Windows installer, and one-click set-ups for the Rockstar Games Launcher, Steam and Epic Games">
 </p>
 
 ## What it is
@@ -24,16 +24,17 @@ For games it downloads a separate gaming engine: a Wine build with [DXMT](https:
 - **Bottles.** Create, rename and delete bottles, each with its own Windows version (Windows 7 to 11).
 - **Run anything.** Open `.exe`, `.msi`, `.bat` and `.lnk` files, or drag them onto the window. Installed programs appear from the bottle's Start Menu and can be pinned.
 - **Gaming engine.** One click downloads it. Every part is checked against a pinned SHA-256 before it is unpacked.
-- **Graphics choice.** Pick DXMT, DXVK or Wine's own Direct3D per bottle, or per program.
+- **Graphics choice.** Pick Metal (DXMT), Vulkan (DXVK) or Wine's own Direct3D per bottle, or per program.
 - **Graphics test.** A built-in Direct3D 11 test draws a picture, reads the pixels back, and tells you which layer really answered.
 - **Game launchers.** Install the Rockstar Games Launcher or Steam with the settings they are known to need.
+- **Epic Games library.** Sign in, then download and play the Windows games you own on Epic, without Epic's own launcher. Downloads keep going when the app is closed and can be stopped and resumed.
 - **Launch options.** Extra arguments and a different graphics layer for a single program.
-- **Windows tools.** Wine Configuration, Registry Editor, Task Manager, Control Panel and a command prompt for each bottle.
-- **Live log.** See what Wine and your programs print while they run.
+- **Windows tools.** Wine Configuration, Registry Editor, Task Manager, Control Panel and a command prompt for each bottle, in the toolbar's **More** menu.
+- **Log.** See what Wine and your programs print while they run. It stays hidden until you open it from **More › Show Log**, or from a program that stopped with an error.
 - **Command line.** Everything important also works without the window, for scripts and checks.
 
 <p align="center">
-  <img src="assets/screenshots/settings.png" width="820" alt="Bottle settings in Decanter, with the graphics layer set to DXMT and a Test Graphics button">
+  <img src="assets/screenshots/settings.png" width="820" alt="Bottle settings in Decanter: name, Windows version, graphics set to Metal with a Test button, and an advanced settings switch">
 </p>
 
 ## What works today
@@ -45,8 +46,9 @@ Measured on an Apple M4 Mac running macOS 27. Nothing here is promised beyond wh
 | Bottles, running programs, Windows tools | Works. The self-test creates a bottle, runs programs in it and removes it. |
 | Gaming engine download and install | Works. Checksums verified, about 420 MB. |
 | Direct3D 11 through DXMT | Works in the built-in test: correct pixels, and Windows sees the Mac's real graphics chip. |
-| Rockstar Games Launcher | Installs into a Games bottle. Sign-in and games have not been confirmed yet. |
-| Grand Theft Auto V | Not confirmed here yet. Others report the Legacy edition's story mode running on this engine family. |
+| Rockstar Games Launcher | Installs into a Games bottle, signs in, and starts a game. |
+| Grand Theft Auto V | The Epic copy of the Legacy edition starts: the Rockstar launcher accepts it and the game opens its window, without BattlEye, so story mode only. How well it plays has not been measured yet. |
+| Epic Games library | Sign-in, reading the library, downloading (with stop and resume) and starting a game work. Tried with one game, Grand Theft Auto V. |
 | Steam | The recipe is written but has not been run yet. |
 | DXVK | Included, but it fails the built-in drawing test. Keep it as a fallback for a launcher window that stays black. |
 
@@ -61,9 +63,16 @@ You need:
 
 - An Apple Silicon Mac. The app targets macOS 14 and later; it has been built and tested on macOS 27 only.
 - Rosetta 2 (`softwareupdate --install-rosetta`), because Windows programs and this Wine are Intel code
-- Xcode, to build the app. It was built with Xcode 27.2 (Swift 6.4). Apple's command line tools on their own are not enough; if `./build.sh` fails on SwiftUI macros, run `sudo xcode-select -s /Applications/Xcode.app`.
 
-Build and open it:
+### Download
+
+Get `Decanter-<version>.zip` from the [latest release](https://github.com/JayanshJ/decanter/releases/latest), unzip it and move **Decanter** to Applications.
+
+The app is not notarized by Apple, so macOS blocks it the first time. Open it once, then choose **Open Anyway** in System Settings › Privacy & Security. Or run `xattr -dr com.apple.quarantine /Applications/Decanter.app` in Terminal.
+
+### Build it yourself
+
+This needs Xcode. It was built with Xcode 27.2 (Swift 6.4). Apple's command line tools on their own are not enough; if `./build.sh` fails on SwiftUI macros, run `sudo xcode-select -s /Applications/Xcode.app`.
 
 ```sh
 git clone https://github.com/JayanshJ/decanter.git
@@ -72,13 +81,13 @@ cd decanter/app
 open build/Decanter.app
 ```
 
-Then, for games:
+The build is signed for your own Mac only. If you copy the app to another Mac, macOS will ask you to approve it there.
+
+### First steps for games
 
 1. Choose **Download Gaming Engine** on the first screen, or in Settings.
-2. Create a bottle and pick **Use it for: Games**.
-3. Open the bottle's **Tools** tab and install a launcher, or press **Run Program…** and pick a Windows installer.
-
-The build is signed for your own Mac only. If you copy the app to another Mac, macOS will ask you to approve it there.
+2. Create a bottle and pick **Games**.
+3. Pick a game store on the bottle's page (Steam, Rockstar Games Launcher or Epic Games), or press **Choose Installer…** and pick a Windows installer.
 
 ### Everyday bottles
 
@@ -89,6 +98,19 @@ A bottle made for “Everyday programs” uses an ordinary Wine instead of the g
 - put it at `runtime/wine` next to the `app` folder
 
 Games bottles do not need this.
+
+### Epic games
+
+Epic's own launcher is reported not to install games under Wine, and its Windows installer is easy to mis-download. Decanter instead uses [Legendary](https://github.com/derrod/legendary), an open-source Epic client, which downloads a game's Windows files straight to the Mac:
+
+1. On a game bottle's page, choose **Epic Games** and then **Set Up**. This downloads Legendary (15 MB) and checks it against a pinned SHA-256.
+2. Choose **Open Epic Sign-In**, sign in, and paste the authorization code the page shows. The sign-in token stays on your Mac, in `~/Library/Application Support/Decanter/Epic`; **Sign Out** removes it.
+3. Pick a game and choose **Install…**. It goes into the bottle's `C:\Games`.
+
+Rockstar games bought on Epic also need the Rockstar Games Launcher installed and signed in, in the same bottle. Two things are then done for you when you press **Play**:
+
+- Rockstar's launcher only accepts an Epic copy that Epic's launcher started, and otherwise opens its ordinary screen without starting the game (others report it offering to sell the game again). Decanter starts the game through a stand-in named `EpicGamesLauncher.exe`, which is a copy of Wine's own `start` program kept in the bottle.
+- Grand Theft Auto V is started with `-nobattleye`, because its anti-cheat cannot run under Wine. Story mode works this way; GTA Online does not.
 
 ## How it works
 
@@ -123,6 +145,7 @@ $BIN --graphics-test            # Direct3D 11 through each graphics layer, in a 
 $BIN --create-bottle "Games" --gaming
 $BIN --setup rockstar --bottle "Games"      # or: steam
 $BIN --run "Games" "drive_c/Program Files/App/app.exe"
+$BIN --epic list                # Epic: also status, setup, login, install, progress, stop, run
 $BIN --list                     # bottles and their programs
 $BIN --self-test                # needs an everyday Wine
 ```
@@ -147,12 +170,13 @@ Issues and pull requests are welcome, especially reports of which games do and d
 - [DXMT](https://github.com/3Shain/dxmt) by Feifan He
 - [Highball](https://github.com/gauthierpiarrette/highball), for its engine builds and for the public-domain (CC0) compatibility data that the launcher recipes are based on
 - [Sikarugir](https://github.com/Sikarugir-App), [DXVK](https://github.com/doitsujin/dxvk) and [MoltenVK](https://github.com/KhronosGroup/MoltenVK)
+- [Legendary](https://github.com/derrod/legendary) by derrod and contributors (GPL-3.0), which Decanter downloads and runs as a separate program for Epic games
 - The first version of the app was generated from a written brief with [Craft Anything](https://github.com/storytold/craft-anything)
 
 ## Licence
 
 Decanter's own code is released under the [MIT licence](LICENSE): free for anyone to use, change and share.
 
-That licence covers the code in this repository only. The gaming engine parts are downloaded separately and keep their own licences, listed above. Windows programs and games are not included; you need your own copies.
+That licence covers the code in this repository only. The gaming engine parts and Legendary are downloaded separately and keep their own licences, listed above. Windows programs and games are not included; you need your own copies.
 
 Decanter is an independent project. It is not affiliated with or endorsed by CodeWeavers, the Wine project, Apple, Microsoft, Valve or Rockstar Games. CrossOver is a trademark of CodeWeavers, and the other product names belong to their owners.

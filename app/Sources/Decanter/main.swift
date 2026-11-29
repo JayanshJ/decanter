@@ -20,8 +20,10 @@ func usage() -> String {
       \(AppInfo.name) --setup <rockstar|steam> --bottle <name> [--settings-only]
                                           apply a launcher's settings to a bottle and run its installer
       \(AppInfo.name) --run <bottle> <file> [arguments…]   start a program in a bottle and wait for it
+      \(AppInfo.name) --start <bottle> <program name>       start an installed program from its Start Menu shortcut
+      \(AppInfo.name) --epic <action>                       Epic Games: status, setup, login, list, install, progress, stop, run
       \(AppInfo.name) --screenshot <file.png> draw the window once and save it as a picture
-                                          (optional: --bottle <name> --tab programs|tools|settings --appearance light|dark --height <points> --hide-log)
+                                          (optional: --bottle <name> --tab programs|tools|settings --appearance light|dark --height <points> --hide-log --view epic --seconds <n>)
       \(AppInfo.name) --render-icon <folder>  write the app icon PNGs (used by build.sh)
     """
 }
@@ -105,6 +107,13 @@ if arguments.contains("--help") || arguments.contains("-h") {
     let bottle = arguments[i + 1], file = arguments[i + 2]
     let rest = Array(arguments[(i + 3)...])
     runBlocking { await Diagnostics.run(bottleName: bottle, file: file, arguments: rest) }
+} else if let i = arguments.firstIndex(of: "--epic") {
+    let rest = Array(arguments[(i + 1)...])
+    runBlocking { await Diagnostics.epic(rest) }
+} else if let i = arguments.firstIndex(of: "--start") {
+    guard i + 2 < arguments.count else { print(usage()); exit(64) }
+    let bottle = arguments[i + 1], program = arguments[i + 2]
+    runBlocking { await Diagnostics.start(bottleName: bottle, programName: program) }
 } else if let i = arguments.firstIndex(of: "--render-icon") {
     guard i + 1 < arguments.count else { print(usage()); exit(64) }
     exit(MainActor.assumeIsolated { IconRenderer.writeIconSet(to: URL(fileURLWithPath: arguments[i + 1])) })
@@ -118,7 +127,9 @@ if arguments.contains("--help") || arguments.contains("-h") {
         ScreenshotHost.run(
             output: URL(fileURLWithPath: arguments[i + 1]),
             bottle: value("--bottle"), tab: value("--tab"), appearance: value("--appearance"),
-            height: value("--height").flatMap(Double.init), hideLog: arguments.contains("--hide-log"))
+            height: value("--height").flatMap(Double.init), hideLog: arguments.contains("--hide-log"), view: value("--view"),
+            seconds: value("--seconds").flatMap(Double.init), sample: arguments.contains("--sample"),
+            showLog: arguments.contains("--show-log"), width: value("--width").flatMap(Double.init))
     }
 } else {
     MainActor.assumeIsolated {

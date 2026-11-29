@@ -13,6 +13,20 @@ public struct InstalledProgram: Identifiable, Hashable, Sendable {
     public var arguments: String?
     public var workingDirectory: URL?
 
+    public init(
+        id: String, name: String, shortcut: URL, group: String = "", target: URL? = nil,
+        windowsTarget: String? = nil, arguments: String? = nil, workingDirectory: URL? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.shortcut = shortcut
+        self.group = group
+        self.target = target
+        self.windowsTarget = windowsTarget
+        self.arguments = arguments
+        self.workingDirectory = workingDirectory
+    }
+
     /// True for uninstallers and help files, which are listed after real programs.
     public var isSecondary: Bool {
         let n = name.lowercased()

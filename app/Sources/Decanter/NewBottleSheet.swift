@@ -19,11 +19,19 @@ struct NewBottleSheet: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New Bottle").font(.title3.weight(.semibold))
-                    Text("A bottle keeps a set of Windows programs and their settings apart from everything else.")
+                    Text("A bottle is a separate Windows space for your programs.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+
+            HStack(spacing: 10) {
+                KindChoice(title: "Games", summary: "Fast graphics for Windows games",
+                           gaming: true, selected: gaming) { gaming = true }
+                KindChoice(title: "Everyday programs", summary: "Office, tools and older software",
+                           gaming: false, selected: !gaming) { gaming = false }
+            }
+            .disabled(working)
 
             Form {
                 TextField("Name", text: $name)
@@ -34,18 +42,13 @@ struct NewBottleSheet: View {
                     ForEach(WindowsVersion.allCases) { Text($0.displayName).tag($0) }
                 }
                 .disabled(working)
-                Picker("Use it for", selection: $gaming) {
-                    Text("Everyday programs").tag(false)
-                    Text("Games (Direct3D 10 and 11)").tag(true)
-                }
-                .disabled(working)
             }
             .formStyle(.columns)
 
             if gaming {
                 GamingEngineStatus(compact: true)
             } else if model.classicRuntime == nil {
-                Label("Everyday bottles need a Wine runtime chosen in Settings. A games bottle uses the gaming engine instead.",
+                Label("Everyday bottles need a Wine folder, chosen in \(AppInfo.name) › Settings. Game bottles don’t.",
                       systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -61,8 +64,6 @@ struct NewBottleSheet: View {
                         ProgressView(value: c.fraction) { Text(c.message).font(.callout) }
                             .accessibilityLabel("Creating bottle")
                             .accessibilityValue("\(Int(c.fraction * 100)) percent, \(c.message)")
-                        Text("Details are shown in the log console.")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -98,5 +99,41 @@ struct NewBottleSheet: View {
                 if model.creation?.failed != nil { working = false }
             }
         }
+    }
+}
+
+/// One of the two kinds of bottle, as a big clickable choice.
+private struct KindChoice: View {
+    let title: String
+    let summary: String
+    let gaming: Bool
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                BottleIcon(gaming: gaming, size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.12) : Color(nsColor: .quinaryLabelColor)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: selected ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(summary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

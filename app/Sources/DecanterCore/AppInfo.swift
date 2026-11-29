@@ -8,7 +8,7 @@ public enum AppInfo {
     /// Reverse-DNS identifier used for the bundle.
     public static let bundleIdentifier = "app.decanter.Decanter"
     /// Version shown in About and Info.plist.
-    public static let version = "1.0.0"
+    public static let version = "1.1.0"
     /// Environment variable that points at a Wine runtime folder.
     public static let runtimeEnvironmentKey = "DECANTER_WINE_ROOT"
     /// Environment variable that moves the data folder (used by tests and development).

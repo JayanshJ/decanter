@@ -11,7 +11,7 @@ set -euo pipefail
 # The name lives here and in Sources/DecanterCore/AppInfo.swift.
 APP_NAME="Decanter"
 BUNDLE_ID="app.decanter.Decanter"
-VERSION="1.0.0"
+VERSION="1.1.0"
 MIN_MACOS="14.0"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

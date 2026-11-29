@@ -24,7 +24,7 @@ public enum GraphicsMode: String, Codable, CaseIterable, Sendable, Identifiable 
         switch self {
         case .wineDefault: "Wine’s built-in Direct3D. Good for older and simple programs."
         case .dxmt: "Draws Direct3D 10 and 11 games with Metal. The usual choice for games."
-        case .dxvk: "An alternative for programs that show a black or empty window with DXMT."
+        case .dxvk: "An alternative for programs that show a black or empty window with Metal."
         }
     }
 }

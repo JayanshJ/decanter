@@ -23,6 +23,12 @@ final class RunSession: Identifiable {
     let process: RunningProcess
     var isRunning = true
     var exitCode: Int32?
+    /// Set when the person stopped it, so the non-zero exit that follows is not shown as a problem.
+    var stopRequested = false
+
+    /// Ended by itself with a non-zero code. Many programs do that on a normal quit too, so this only
+    /// offers the log; it does not claim a crash.
+    var endedWithCode: Bool { !isRunning && !stopRequested && (exitCode ?? 0) != 0 }
 
     init(bottleID: UUID, title: String, process: RunningProcess) {
         self.bottleID = bottleID
@@ -46,6 +52,24 @@ struct LaunchOptionsTarget: Identifiable, Equatable {
     var id: String { "\(bottleID.uuidString)/\(key)" }
 }
 
+/// What the Epic Games screen shows.
+struct EpicState {
+    var isSetUp = false
+    var account: String?
+    var games: [EpicGame] = []
+    var installed: [String: EpicInstalledGame] = [:]
+    var downloads: [String: EpicDownloadState] = [:]
+    /// What is being waited for, e.g. "Reading your library…".
+    var working: String?
+    var message: String?
+}
+
+/// The bottle the Epic Games screen was opened from.
+struct EpicTarget: Identifiable, Equatable {
+    var bottleID: UUID
+    var id: UUID { bottleID }
+}
+
 /// Progress of the bottle being created.
 struct CreationState: Equatable {
     var name: String
@@ -56,16 +80,15 @@ struct CreationState: Equatable {
 
 enum DetailTab: String, CaseIterable, Identifiable {
     case programs = "Programs"
-    case tools = "Tools"
     case settings = "Settings"
     var id: String { rawValue }
-    var systemImage: String {
-        switch self {
-        case .programs: "square.grid.2x2"
-        case .tools: "wrench.and.screwdriver"
-        case .settings: "slider.horizontal.3"
-        }
-    }
+}
+
+/// Something worth reading that is not an error, e.g. tips for a launcher being installed.
+struct Notice: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String
 }
 
 @MainActor @Observable
@@ -86,6 +109,8 @@ final class AppModel {
     var gamingEngine: Engine?
     var engineInstall: EngineInstallState?
     var launchOptions: LaunchOptionsTarget?
+    var epic = EpicState()
+    var epicTarget: EpicTarget?
     var graphicsResults: [UUID: String] = [:]
     var runtimeVersion: String?
     var runtimeArchitecture: String?
@@ -94,12 +119,12 @@ final class AppModel {
     var selectedBottleID: UUID?
     var detailTab: DetailTab = .programs
     var programs: [UUID: [InstalledProgram]] = [:]
-    var windowsProcesses: [UUID: [WindowsProcess]] = [:]
     var sessions: [RunSession] = []
     var busy: [UUID: String] = [:]
 
     var log: [LogEntry] = []
-    var showLog = true
+    /// The log is for finding out what went wrong; it stays out of the way until asked for.
+    var showLog = false
     private var nextLogID = 0
 
     var showNewBottle = false
@@ -108,6 +133,7 @@ final class AppModel {
     var renameText = ""
     var deleting: Bottle?
     var errorMessage: String?
+    var notice: Notice?
 
     init() {
         dataRoot = AppInfo.defaultDataRoot()
@@ -238,6 +264,9 @@ final class AppModel {
                 replace(prepared)
                 addLog(recipe.title, .info, "Settings applied to “\(prepared.name)”")
                 for note in recipe.notes { addLog(recipe.title, .info, "Note: \(note)") }
+                if !recipe.notes.isEmpty {
+                    notice = Notice(title: "Installing \(recipe.title)", message: recipe.notes.joined(separator: "\n\n"))
+                }
                 busy[id] = "Downloading \(recipe.title)…"
                 let installer = try await runner.downloadInstaller(recipe)
                 busy[id] = nil
@@ -428,17 +457,19 @@ final class AppModel {
 
     // MARK: Programs
 
+    /// Set in screenshot mode when sample programs are shown, so a scan does not replace them.
+    var refreshProgramsDisabled = false
+
     func refreshPrograms(_ id: UUID) {
-        guard let b = bottle(id) else { return }
+        guard !refreshProgramsDisabled, let b = bottle(id) else { return }
         let prefix = b.prefix
         Task.detached(priority: .userInitiated) {
             let found = ShortcutScanner.scan(prefix: prefix)
-            await MainActor.run { [weak self] in self?.programs[id] = found }
+            await MainActor.run { [weak self] in
+                guard let self, !self.refreshProgramsDisabled else { return }
+                self.programs[id] = found
+            }
         }
-    }
-
-    func isPinned(_ program: InstalledProgram, in id: UUID) -> Bool {
-        bottle(id)?.settings.pinnedPrograms.contains(program.id) ?? false
     }
 
     func togglePin(_ program: InstalledProgram, in id: UUID) {
@@ -446,6 +477,21 @@ final class AppModel {
             if let i = s.pinnedPrograms.firstIndex(of: program.id) { s.pinnedPrograms.remove(at: i) }
             else { s.pinnedPrograms.append(program.id) }
         }
+    }
+
+    func dismiss(_ session: RunSession) {
+        sessions.removeAll { $0.id == session.id }
+    }
+
+    /// True for a bottle made for games, i.e. one that runs on the gaming engine.
+    func isGaming(_ id: UUID) -> Bool {
+        bottle(id)?.settings.engineID != nil
+    }
+
+    /// True when a launcher's program is already in the bottle.
+    func isInstalled(_ recipe: Recipe, in id: UUID) -> Bool {
+        guard let b = bottle(id), let path = recipe.program?.path else { return false }
+        return FileManager.default.fileExists(atPath: b.url.appendingPathComponent(path).path)
     }
 
     func sessions(for id: UUID) -> [RunSession] {
@@ -457,7 +503,8 @@ final class AppModel {
     }
 
     /// Writes changed registry settings, then starts the process and follows it.
-    private func launch(_ id: UUID, title: String, _ make: @escaping (WineController, Bottle, @escaping WineController.Output) throws -> RunningProcess) async {
+    /// `logArguments` is off for programs whose arguments carry a sign-in token.
+    func launch(_ id: UUID, title: String, logArguments: Bool = true, _ make: @escaping (WineController, Bottle, @escaping WineController.Output) throws -> RunningProcess) async {
         guard !screenshotMode else { return }
         guard let controller else {
             errorMessage = "No Wine runtime is set up. Choose one in Settings."
@@ -479,14 +526,17 @@ final class AppModel {
         do {
             let process = try make(controller, b, logger(title))
             let session = RunSession(bottleID: id, title: title, process: process)
+            sessions.removeAll { $0.bottleID == id && $0.title == title && !$0.isRunning }
             sessions.insert(session, at: 0)
-            addLog(title, .info, "Started in “\(b.name)” (\(process.arguments.joined(separator: " ")))")
+            addLog(title, .info, logArguments
+                ? "Started in “\(b.name)” (\(process.arguments.joined(separator: " ")))" : "Started in “\(b.name)”")
             let code = await process.waitAsync()
             session.isRunning = false
             session.exitCode = code
             addLog(title, .info, "Finished with exit code \(code)")
             refreshPrograms(id)
-            // Keep finished entries for a short while, then tidy up.
+            // A clean finish tidies itself away; one that failed stays until dismissed, with a way to the log.
+            guard !session.endedWithCode else { return }
             try? await Task.sleep(for: .seconds(8))
             sessions.removeAll { $0.id == session.id }
         } catch {
@@ -516,6 +566,7 @@ final class AppModel {
     }
 
     func stop(_ session: RunSession) {
+        session.stopRequested = true
         session.process.terminate()
         addLog(session.title, .info, "Stopping…")
     }
@@ -523,29 +574,12 @@ final class AppModel {
     func stopAll(_ id: UUID) {
         guard let b = bottle(id), let controller else { return }
         busy[id] = "Quitting programs…"
+        for s in sessions where s.bottleID == id && s.isRunning { s.stopRequested = true }
         addLog(b.name, .info, "Quitting all programs")
         Task {
             await controller.stopAll(b)
             busy[id] = nil
-            windowsProcesses[id] = []
             addLog(b.name, .info, "All programs have quit")
-        }
-    }
-
-    func refreshWindowsProcesses(_ id: UUID) {
-        guard let b = bottle(id), let controller, !screenshotMode else { return }
-        Task {
-            let list = await controller.windowsProcesses(b)
-            windowsProcesses[id] = list.filter { !$0.isSystem }
-        }
-    }
-
-    func endWindowsProcess(_ p: WindowsProcess, in id: UUID) {
-        guard let b = bottle(id), let controller else { return }
-        Task {
-            let ok = await controller.endProcess(b, pid: p.pid)
-            addLog(b.name, ok ? .info : .stderr, ok ? "Ended \(p.name)" : "Could not end \(p.name)")
-            refreshWindowsProcesses(id)
         }
     }
 

@@ -23,13 +23,16 @@ struct ContentView: View {
             }
         }
         .navigationTitle(model.selectedBottle?.name ?? AppInfo.name)
-        .navigationSubtitle(model.selectedBottle.map { $0.settings.windowsVersion.displayName } ?? "")
+        .navigationSubtitle(subtitle)
         .toolbar { toolbar }
         .sheet(isPresented: $model.showNewBottle) {
             NewBottleSheet()
         }
         .sheet(item: $model.launchOptions) { target in
             LaunchOptionsSheet(target: target)
+        }
+        .sheet(item: $model.epicTarget) { target in
+            EpicSheet(bottleID: target.bottleID)
         }
         .alert("Rename Bottle", isPresented: Binding(
             get: { model.renaming != nil }, set: { if !$0 { model.renaming = nil } })
@@ -54,6 +57,13 @@ struct ContentView: View {
         } message: {
             Text("The bottle and every program installed in it will be moved to the Trash.")
         }
+        .alert(model.notice?.title ?? "", isPresented: Binding(
+            get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
+        ) {
+            Button("OK", role: .cancel) { model.notice = nil }
+        } message: {
+            Text(model.notice?.message ?? "")
+        }
         .alert("Something went wrong", isPresented: Binding(
             get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
         ) {
@@ -74,32 +84,65 @@ struct ContentView: View {
         }
     }
 
+    private var subtitle: String {
+        guard let b = model.selectedBottle else { return "" }
+        if let busy = model.busy[b.id] { return busy }
+        let kind = model.isGaming(b.id) ? "Game bottle" : "Everyday bottle"
+        let running = model.runningCount(b.id)
+        return [kind, b.settings.windowsVersion.displayName, running > 0 ? "\(running) running" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.beginNewBottle() } label: {
-                Label("New Bottle", systemImage: "plus")
+        @Bindable var model = model
+        if let b = model.selectedBottle, model.runtime != nil {
+            ToolbarItem(placement: .principal) {
+                Picker("Section", selection: $model.detailTab) {
+                    ForEach(DetailTab.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 200)
+                .accessibilityLabel("Bottle section")
             }
-            .help("Create a new bottle (⌘N)")
-
-            Button { model.pickAndRun() } label: {
-                Label("Run Program", systemImage: "play.fill")
+            ToolbarItemGroup(placement: .primaryAction) {
+                if model.busy[b.id] != nil {
+                    ProgressView().controlSize(.small)
+                }
+                BottleMenu(bottleID: b.id)
+                Button { model.pickAndRun(in: b.id) } label: {
+                    Label("Run Program…", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Choose a Windows program or installer to run (⌘O)")
+                .disabled(model.busy[b.id] != nil)
             }
-            .help("Choose a Windows program or installer to run (⌘O)")
-            .disabled(model.selectedBottle == nil || model.runtime == nil)
-
-            Button {
-                if let id = model.selectedBottleID { model.stopAll(id) }
-            } label: {
-                Label("Quit All Programs", systemImage: "stop.circle")
-            }
-            .help("Quit every program in this bottle (⌥⌘K)")
-            .disabled(model.selectedBottle == nil || model.runtime == nil)
-
-            Button { model.showLog.toggle() } label: {
-                Label(model.showLog ? "Hide Log" : "Show Log", systemImage: "text.alignleft")
-            }
-            .help("Show or hide the log console (⇧⌘L)")
         }
+    }
+}
+
+/// The less common things to do with a bottle, kept out of sight in one menu.
+struct BottleMenu: View {
+    @Environment(AppModel.self) private var model
+    let bottleID: UUID
+
+    var body: some View {
+        Menu {
+            Button("Open C: Drive in Finder") { model.openDriveC(bottleID) }
+            Menu("Windows Tools") {
+                ForEach(BottleTool.allCases) { tool in
+                    Button(tool.title) { model.run(tool: tool, in: bottleID) }
+                }
+            }
+            Divider()
+            Button("Quit All Programs") { model.stopAll(bottleID) }
+            Divider()
+            Button(model.showLog ? "Hide Log" : "Show Log") { model.showLog.toggle() }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .menuIndicator(.hidden)
+        .help("Windows tools, quitting programs and the log")
     }
 }
 

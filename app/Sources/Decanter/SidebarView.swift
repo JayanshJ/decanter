@@ -56,14 +56,13 @@ struct BottleRow: View {
 
     var body: some View {
         let running = model.runningCount(bottle.id)
-        HStack(spacing: 8) {
-            Image(systemName: "wineglass")
-                .foregroundStyle(.tint)
-                .frame(width: 18)
+        HStack(spacing: 10) {
+            BottleIcon(gaming: model.isGaming(bottle.id), size: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(bottle.name)
+                    .font(.body.weight(.medium))
                     .lineLimit(1)
-                Text(model.busy[bottle.id] ?? bottle.settings.windowsVersion.displayName)
+                Text(model.busy[bottle.id] ?? detail(running: running))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -72,22 +71,46 @@ struct BottleRow: View {
             if model.busy[bottle.id] != nil {
                 ProgressView().controlSize(.small)
             } else if running > 0 {
-                Text("\(running)")
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(.green.opacity(0.25)))
+                Circle()
+                    .fill(.green)
+                    .frame(width: 7, height: 7)
+                    .help("\(running) running")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(running: running))
     }
 
+    private func detail(running: Int) -> String {
+        running > 0 ? "\(running) running" : (model.isGaming(bottle.id) ? "Game bottle" : "Everyday bottle")
+    }
+
     private func accessibilityText(running: Int) -> String {
-        var parts = ["\(bottle.name), \(bottle.settings.windowsVersion.displayName)"]
+        var parts = ["\(bottle.name), \(detail(running: running))"]
         if let busy = model.busy[bottle.id] { parts.append(busy) }
-        if running > 0 { parts.append("\(running) running") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// A bottle's picture: a small tile in the logo's wine colours, with a game controller for game bottles.
+struct BottleIcon: View {
+    let gaming: Bool
+    var size: CGFloat = 30
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+            .fill(LinearGradient(
+                colors: gaming
+                    ? [Color(red: 0.70, green: 0.20, blue: 0.38), Color(red: 0.36, green: 0.06, blue: 0.20)]
+                    : [Color(red: 0.42, green: 0.45, blue: 0.55), Color(red: 0.24, green: 0.26, blue: 0.33)],
+                startPoint: .top, endPoint: .bottom))
+            .frame(width: size, height: size)
+            .overlay(
+                Image(systemName: gaming ? "gamecontroller.fill" : "macwindow")
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(.white))
+            .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
+            .accessibilityHidden(true)
     }
 }

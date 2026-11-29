@@ -4,6 +4,7 @@ import SwiftUI
 struct BottleSettingsView: View {
     @Environment(AppModel.self) private var model
     let bottleID: UUID
+    @AppStorage("showAdvancedSettings") private var showAdvanced = false
 
     private func binding<T>(_ keyPath: WritableKeyPath<BottleSettings, T>, default value: T) -> Binding<T> {
         Binding(
@@ -24,79 +25,93 @@ struct BottleSettingsView: View {
                     Picker("Windows version", selection: binding(\.windowsVersion, default: .windows10)) {
                         ForEach(WindowsVersion.allCases) { Text($0.displayName).tag($0) }
                     }
-                    LabeledContent("Created", value: bottle.settings.created.formatted(date: .long, time: .shortened))
-                    LabeledContent("Location") {
-                        HStack {
-                            Text((bottle.url.path as NSString).abbreviatingWithTildeInPath)
-                                .lineLimit(1).truncationMode(.middle)
-                                .textSelection(.enabled)
-                            Button("Show") { model.revealInFinder(bottle.url) }
-                                .accessibilityLabel("Show bottle in Finder")
-                        }
+                    Toggle(isOn: binding(\.retinaMode, default: false)) {
+                        Text("Sharper text (Retina)")
+                        Text("Some older programs look small with this on.")
                     }
-                } header: {
-                    Text("General")
                 } footer: {
                     if bottle.settings.needsRegistryUpdate {
-                        Label("Changes are applied the next time a program starts in this bottle.",
-                              systemImage: "clock.arrow.circlepath")
+                        Label("Applied the next time a program starts.", systemImage: "clock.arrow.circlepath")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
 
                 if let engine = model.engine(for: bottleID) {
                     Section {
-                        Picker("Draw Direct3D with", selection: binding(\.graphics, default: .wineDefault)) {
-                            ForEach(engine.supportedGraphics) { Text($0.displayName).tag($0) }
+                        Picker(selection: binding(\.graphics, default: .wineDefault)) {
+                            ForEach(engine.supportedGraphics) { Text($0.plainName).tag($0) }
+                        } label: {
+                            Text("Graphics")
+                            Text(bottle.settings.graphics.summary)
                         }
-                        Text(bottle.settings.graphics.summary)
-                            .font(.callout).foregroundStyle(.secondary)
-                        LabeledContent("Engine", value: engine.name)
-                        HStack {
-                            Button("Test Graphics") { model.testGraphics(bottleID) }
+                        LabeledContent {
+                            Button("Test") { model.testGraphics(bottleID) }
                                 .disabled(model.busy[bottleID] != nil)
-                                .help("Draws a small Direct3D 11 picture in this bottle and checks the result")
-                            if let result = model.graphicsResults[bottleID] {
-                                Text(result).font(.callout).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                        } label: {
+                            Text("Check that games can draw")
+                            Text(model.graphicsResults[bottleID] ?? "Draws a small test picture in this bottle and checks it.")
                         }
                     } header: {
-                        Text("Graphics")
+                        Text("Games")
                     } footer: {
-                        Text("A change applies to programs started after it. Quit All Programs first if something is still running in this bottle.")
+                        Text("Changes apply to programs started afterwards. If something is still running, choose More › Quit All Programs first.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } else if let missing = bottle.settings.engineID {
-                    Section("Graphics") {
-                        Label("This bottle was made with the engine “\(missing)”, which is not installed. Install the gaming engine in Settings to use it.",
+                    Section("Games") {
+                        Label("This bottle needs the gaming engine “\(missing)”, which is not installed. Download it in \(AppInfo.name) › Settings.",
                               systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                     }
                 }
 
-                Section("Display") {
-                    Toggle(isOn: binding(\.retinaMode, default: false)) {
-                        Text("High resolution (Retina)")
-                        Text("Draw programs at full screen resolution. Text is sharper but some older programs look small.")
-                    }
+                Section {
+                    Toggle("Show advanced settings", isOn: $showAdvanced.animation(.snappy))
                 }
 
-                Section("Performance") {
-                    Toggle(isOn: binding(\.esync, default: false)) {
-                        Text("Esync")
-                        Text("Faster thread syncing using event files. Only Wine builds that support it use this.")
+                if showAdvanced {
+                    Section("Details") {
+                        if let engine = model.engine(for: bottleID) {
+                            LabeledContent("Engine", value: engine.name)
+                        }
+                        LabeledContent("Created", value: bottle.settings.created.formatted(date: .long, time: .shortened))
+                        LabeledContent("Location") {
+                            HStack {
+                                Text((bottle.url.path as NSString).abbreviatingWithTildeInPath)
+                                    .lineLimit(1).truncationMode(.middle)
+                                    .textSelection(.enabled)
+                                Button("Show") { model.revealInFinder(bottle.url) }
+                                    .accessibilityLabel("Show bottle in Finder")
+                            }
+                        }
                     }
-                    Toggle(isOn: binding(\.msync, default: false)) {
-                        Text("Msync")
-                        Text("Faster thread syncing using macOS kernel messages. Only Wine builds that support it use this.")
+                    Section("Performance") {
+                        Toggle(isOn: binding(\.esync, default: false)) {
+                            Text("Esync")
+                            Text("Faster thread syncing using event files. Only Wine builds that support it use this.")
+                        }
+                        Toggle(isOn: binding(\.msync, default: false)) {
+                            Text("Msync")
+                            Text("Faster thread syncing using macOS kernel messages. Only Wine builds that support it use this.")
+                        }
                     }
+                    EnvironmentSection(bottleID: bottleID)
+                    DLLOverridesSection(bottleID: bottleID)
                 }
 
-                EnvironmentSection(bottleID: bottleID)
-                DLLOverridesSection(bottleID: bottleID)
+                Section {
+                    HStack {
+                        Button("Duplicate Bottle") { Task { await model.duplicate(bottle) } }
+                        Spacer()
+                        Button(role: .destructive) { model.deleting = bottle } label: {
+                            Text("Delete Bottle…").foregroundStyle(.red)
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
     }
 }
@@ -227,5 +242,16 @@ struct DLLOverridesSection: View {
                     if let i = s.dllOverrides.firstIndex(where: { $0.id == id }) { s.dllOverrides[i].mode = v }
                 }
             })
+    }
+}
+
+extension GraphicsMode {
+    /// The name shown in settings; the technical one stays in the log and the launch options.
+    var plainName: String {
+        switch self {
+        case .dxmt: "Metal (DXMT, recommended)"
+        case .dxvk: "Vulkan (DXVK)"
+        case .wineDefault: "Basic (Wine’s own)"
+        }
     }
 }

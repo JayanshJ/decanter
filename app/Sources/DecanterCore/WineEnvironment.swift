@@ -78,6 +78,15 @@ public enum WinePath {
         "Z:" + path.replacingOccurrences(of: "/", with: "\\")
     }
 
+    /// A file as Windows programs in this prefix name it: on C: when it is inside the prefix's
+    /// C: drive, otherwise through Z:.
+    public static func windowsPath(for file: URL, prefix: URL) -> String {
+        let full = file.standardizedFileURL.path
+        let drive = prefix.appendingPathComponent("drive_c").standardizedFileURL.path
+        guard full.hasPrefix(drive + "/") else { return windowsPath(forUnix: full) }
+        return "C:" + full.dropFirst(drive.count).replacingOccurrences(of: "/", with: "\\")
+    }
+
     /// Turns `C:\Program Files\App\app.exe` into a file inside the prefix, following the
     /// prefix's dosdevices links so other drive letters work too.
     public static func unixURL(forWindows path: String, prefix: URL) -> URL? {

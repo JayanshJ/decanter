@@ -61,10 +61,8 @@ struct DecanterCommands: Commands {
             Divider()
             Button("Show Programs") { model.detailTab = .programs }
                 .keyboardShortcut("1")
-            Button("Show Tools") { model.detailTab = .tools }
-                .keyboardShortcut("2")
             Button("Show Settings") { model.detailTab = .settings }
-                .keyboardShortcut("3")
+                .keyboardShortcut("2")
             Divider()
             Button("Refresh Programs") { if let b { model.refreshPrograms(b.id) } }
                 .keyboardShortcut("r")
@@ -72,7 +70,7 @@ struct DecanterCommands: Commands {
             Button("Open C: Drive") { if let b { model.openDriveC(b.id) } }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(b == nil)
-            Menu("Tools") {
+            Menu("Windows Tools") {
                 ForEach(BottleTool.allCases) { tool in
                     Button(tool.title) { if let b { model.run(tool: tool, in: b.id) } }
                 }
