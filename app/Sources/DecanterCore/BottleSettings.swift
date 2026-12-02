@@ -146,6 +146,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public var addOns: [String]
     /// Programs shown with the games, stored as paths relative to the bottle folder.
     public var libraryPrograms: [String]
+    /// An everyday bottle that runs on the engine because no separate Wine was chosen.
+    public var everyday: Bool
 
     public init(
         id: UUID = UUID(),
@@ -164,7 +166,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         programOptions: [String: ProgramOptions] = [:],
         showFPS: Bool = false,
         addOns: [String] = [],
-        libraryPrograms: [String] = []
+        libraryPrograms: [String] = [],
+        everyday: Bool = false
     ) {
         self.formatVersion = 1
         self.id = id
@@ -184,13 +187,14 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         self.showFPS = showFPS
         self.addOns = addOns
         self.libraryPrograms = libraryPrograms
+        self.everyday = everyday
     }
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, id, name, windowsVersion, created, environment, dllOverrides
         case retinaMode, esync, msync, pinnedPrograms, applied
         case engineID, graphics, programOptions
-        case showFPS, addOns, libraryPrograms
+        case showFPS, addOns, libraryPrograms, everyday
     }
 
     /// Reads leniently so older or hand-edited files still open.
@@ -214,6 +218,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         showFPS = (try? c.decodeIfPresent(Bool.self, forKey: .showFPS)) ?? false
         addOns = (try? c.decodeIfPresent([String].self, forKey: .addOns)) ?? []
         libraryPrograms = (try? c.decodeIfPresent([String].self, forKey: .libraryPrograms)) ?? []
+        everyday = (try? c.decodeIfPresent(Bool.self, forKey: .everyday)) ?? false
     }
 
     /// The value for WINEDLLOVERRIDES, e.g. `d3d9=n,b;dxgi=`.

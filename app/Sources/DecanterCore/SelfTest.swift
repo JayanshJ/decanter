@@ -154,6 +154,7 @@ public enum Diagnostics {
         let runtime = RuntimeLocator(chosenFolder: prefs.wineRoot.map { URL(fileURLWithPath: $0) }).locate()
         let engines = EngineStore()
         var engine: Engine?
+        var everyday = false
         if let engineID {
             guard let found = engines.engine(id: engineID) else {
                 say("The engine “\(engineID)” is not installed (run --install-engine)")
@@ -161,8 +162,13 @@ public enum Diagnostics {
             }
             engine = found
         } else if runtime == nil {
-            say("No Wine runtime found (run --check for details)")
-            return 1
+            // Like the app: without a separate Wine, an everyday bottle runs on the engine.
+            guard let found = engines.engine(id: EngineCatalog.gaming.id) else {
+                say("No Wine found. Run --install-engine to download it (run --check for details).")
+                return 1
+            }
+            engine = found
+            everyday = true
         }
         if let graphics, graphics != .wineDefault, engine?.supports(graphics) != true {
             say("\(graphics.displayName) needs a bottle made with the gaming engine (add --gaming)")
@@ -176,6 +182,7 @@ public enum Diagnostics {
             if let engine {
                 b.settings.engineID = engine.id
                 b.settings.graphics = graphics ?? (engine.supports(.dxmt) ? .dxmt : .wineDefault)
+                b.settings.everyday = everyday
                 try store.save(b)
             }
             made = b

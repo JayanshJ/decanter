@@ -32,7 +32,7 @@ struct SettingsView: View {
                         LabeledContent("Architecture", value: archText(arch))
                     }
                 } else {
-                    Label("No Wine runtime found. Choose the folder that contains bin/wine.",
+                    Label("No Wine yet. Download it under Gaming Engine below, or choose your own Wine folder (the one that contains bin/wine).",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
@@ -140,10 +140,10 @@ struct GamingEngineStatus: View {
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Games need the gaming engine. It is a one-time download of about \(descriptor.downloadSize / 1_048_576) MB.")
+                Text("\(AppInfo.name) needs Wine to run Windows programs and games. It is a one-time download of about \(descriptor.downloadSize / 1_048_576) MB.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(model.engineInstall?.failed == nil ? "Download Gaming Engine" : "Try Again") {
+                Button(model.engineInstall?.failed == nil ? "Download Wine" : "Try Again") {
                     model.installGamingEngine()
                 }
             }

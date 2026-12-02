@@ -94,19 +94,19 @@ The build is signed for your own Mac only. If you copy the app to another Mac, m
 
 ### First steps for games
 
-1. Choose **Download Gaming Engine** on the first screen, or in Settings.
+1. Choose **Download Wine** on the first screen, or in Settings.
 2. Create a bottle and pick **Games**.
 3. Pick a game store on the bottle's page (Steam, Rockstar Games Launcher or Epic Games), or press **Choose Installer…** and pick a Windows installer.
 
 ### Everyday bottles
 
-A bottle made for “Everyday programs” uses an ordinary Wine instead of the gaming engine. Decanter does not download one. Give it any Wine folder for macOS that contains `bin/wine` and `bin/wineserver`, in one of these ways:
+A bottle made for “Everyday programs” runs on the Wine that Decanter downloads (the gaming engine), unless you give it a Wine of your own. Nothing else needs installing. To use your own, give Decanter any Wine folder for macOS that contains `bin/wine` and `bin/wineserver`, in one of these ways:
 
 - choose the folder in Decanter's Settings
 - set the `DECANTER_WINE_ROOT` environment variable
 - put it at `runtime/wine` next to the `app` folder
 
-Games bottles do not need this.
+Bottles made before you chose your own Wine keep the Wine they were made with.
 
 ### Epic games
 

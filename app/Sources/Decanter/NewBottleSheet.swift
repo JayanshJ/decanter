@@ -45,13 +45,8 @@ struct NewBottleSheet: View {
             }
             .formStyle(.columns)
 
-            if gaming {
+            if model.gamingEngine == nil && (gaming || model.classicRuntime == nil) {
                 GamingEngineStatus(compact: true)
-            } else if model.classicRuntime == nil {
-                Label("Everyday bottles need a Wine folder, chosen in \(AppInfo.name) › Settings. Game bottles don’t.",
-                      systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let c = model.creation {
@@ -76,7 +71,7 @@ struct NewBottleSheet: View {
                 Button("Create") { create() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(working || name.trimmingCharacters(in: .whitespaces).isEmpty
-                              || (gaming ? model.gamingEngine == nil : model.classicRuntime == nil))
+                              || (gaming ? model.gamingEngine == nil : model.classicRuntime == nil && model.gamingEngine == nil))
             }
         }
         .padding(20)

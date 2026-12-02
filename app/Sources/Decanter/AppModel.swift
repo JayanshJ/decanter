@@ -388,9 +388,11 @@ final class AppModel {
             creation = CreationState(name: name, fraction: 0, message: "", failed: "Install the gaming engine first.")
             return false
         }
-        if !gaming && classicRuntime == nil {
+        // Without a separate Wine, everyday bottles run on the downloaded engine too.
+        let everydayOnEngine = !gaming && classicRuntime == nil
+        if everydayOnEngine && gamingEngine == nil {
             creation = CreationState(name: name, fraction: 0, message: "",
-                                     failed: "A standard bottle needs a Wine runtime. Choose one in Settings, or make a gaming bottle.")
+                                     failed: "Download Wine first (the button on \(AppInfo.name)’s first screen, or Settings › Gaming Engine).")
             return false
         }
         creation = CreationState(name: name, fraction: 0, message: "Starting")
@@ -398,9 +400,10 @@ final class AppModel {
         var bottle: Bottle
         do {
             bottle = try store.create(name: name, windowsVersion: version)
-            if gaming, let engine = gamingEngine {
+            if gaming || everydayOnEngine, let engine = gamingEngine {
                 bottle.settings.engineID = engine.id
                 bottle.settings.graphics = engine.supports(.dxmt) ? .dxmt : .wineDefault
+                bottle.settings.everyday = everydayOnEngine
                 try store.save(bottle)
             }
         } catch {
@@ -531,7 +534,8 @@ final class AppModel {
 
     /// True for a bottle made for games, i.e. one that runs on the gaming engine.
     func isGaming(_ id: UUID) -> Bool {
-        bottle(id)?.settings.engineID != nil
+        guard let s = bottle(id)?.settings else { return false }
+        return s.engineID != nil && !s.everyday
     }
 
     /// True when a launcher's program is already in the bottle.

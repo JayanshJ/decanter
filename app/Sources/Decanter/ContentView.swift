@@ -156,23 +156,23 @@ struct NoRuntimeView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("No Wine Runtime", systemImage: "shippingbox")
+            Label("Set Up \(AppInfo.name)", systemImage: "arrow.down.circle")
         } description: {
-            Text("\(AppInfo.name) uses Wine to run Windows programs, and it couldn’t find one. Download the gaming engine, or choose a Wine folder you already have (the one that contains bin/wine). You can change this later in \(AppInfo.name) › Settings.")
+            Text("\(AppInfo.name) runs Windows programs and games with Wine, which it downloads for you once (about \(EngineCatalog.gaming.downloadSize / 1_048_576) MB). Every part is checked before it is installed.")
         } actions: {
             if let state = model.engineInstall, state.failed == nil {
                 ProgressView(value: state.fraction) { Text(state.message).font(.callout) }
                     .frame(maxWidth: 320)
             } else {
-                Button("Download Gaming Engine") { model.installGamingEngine() }
+                Button("Download Wine") { model.installGamingEngine() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                 if let failed = model.engineInstall?.failed {
                     Text(failed).font(.callout).foregroundStyle(.red)
                 }
             }
-            Button("Choose Wine Folder…") { model.chooseRuntimeFolder() }
-            SettingsLink { Text("Open Settings…") }
+            Button("Use My Own Wine Folder…") { model.chooseRuntimeFolder() }
+                .buttonStyle(.link)
         }
     }
 }

@@ -296,3 +296,14 @@ final class D3DMetalTests: XCTestCase {
         XCTAssertThrowsError(try controller.environment(for: bottle))
     }
 }
+
+final class EverydayOnEngineTests: XCTestCase {
+    func testEverydayFlagIsKeptAndOptional() throws {
+        var s = BottleSettings(name: "Office", engineID: "e", graphics: .dxmt)
+        s.everyday = true
+        let data = try JSONEncoder.decanter.encode(s)
+        XCTAssertTrue(try JSONDecoder.decanter.decode(BottleSettings.self, from: data).everyday)
+        let old = #"{"name":"Old","engineID":"e"}"#
+        XCTAssertFalse(try JSONDecoder.decanter.decode(BottleSettings.self, from: Data(old.utf8)).everyday)
+    }
+}
