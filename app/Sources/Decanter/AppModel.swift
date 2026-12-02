@@ -119,6 +119,13 @@ final class AppModel {
     var selectedBottleID: UUID?
     var detailTab: DetailTab = .programs
     var programs: [UUID: [InstalledProgram]] = [:]
+    /// Games found in each bottle's stores (Steam, Epic). Programs the person added are kept in the bottle's settings.
+    var storeGames: [UUID: [LibraryGame]] = [:]
+    /// Cover art that has been loaded, by `LibraryGame.id`.
+    var covers: [String: NSImage] = [:]
+    @ObservationIgnored var coverAttempts: Set<String> = []
+    /// `--screenshot … --fetch-covers`: lets a screenshot fetch real covers, for checking that path.
+    var screenshotFetchesCovers = false
     var sessions: [RunSession] = []
     var busy: [UUID: String] = [:]
 
@@ -133,6 +140,10 @@ final class AppModel {
     var renameText = ""
     var deleting: Bottle?
     var errorMessage: String?
+    /// The person's own copy of Apple's D3DMetal, once added in Settings.
+    var d3dmetal: D3DMetalCopy?
+    var d3dmetalAdding = false
+    var d3dmetalProblem: String?
     var notice: Notice?
 
     init() {
@@ -156,6 +167,7 @@ final class AppModel {
     }
 
     func start() {
+        d3dmetal = D3DMetalStore(dataRoot: dataRoot).current
         reloadRuntime()
         reloadBottles()
         if selectedBottleID == nil { selectedBottleID = bottles.first?.id }
@@ -244,6 +256,39 @@ final class AppModel {
             } catch {
                 graphicsResults[id] = "Could not run the test: \(error.localizedDescription)"
                 addLog(b.name, .stderr, error.localizedDescription)
+            }
+            busy[id] = nil
+        }
+    }
+
+    // MARK: Game add-ons
+
+    /// True when Microsoft's files for the add-on are in the bottle and in use.
+    func isInstalled(_ addOn: GameAddOn, in id: UUID) -> Bool {
+        guard let b = bottle(id) else { return false }
+        return AddOnInstaller.isInstalled(addOn, in: b)
+    }
+
+    /// Downloads the add-on from Microsoft, checks it and installs it silently.
+    func installAddOn(_ addOn: GameAddOn, in id: UUID) {
+        guard let b = bottle(id), let controller, !screenshotMode, busy[id] == nil else { return }
+        busy[id] = "Installing \(addOn.title)…"
+        let installer = AddOnInstaller(
+            controller: controller, downloads: dataRoot.appendingPathComponent("Downloads/AddOns", isDirectory: true))
+        Task {
+            do {
+                _ = try await installer.install(addOn, in: b, progress: { [weak self] text in
+                    Task { @MainActor in if self?.busy[id] != nil { self?.busy[id] = text } }
+                }, output: logger(addOn.title))
+                // Merged into the current settings, in case something else changed meanwhile.
+                update(id) {
+                    $0.addOns = AddOnInstaller.record(addOn, in: $0.addOns)
+                    $0.dllOverrides = AddOnInstaller.preferNative(addOn.nativeDLLs, in: $0.dllOverrides)
+                }
+                addLog(addOn.title, .info, "Installed in “\(b.name)”")
+            } catch {
+                errorMessage = error.localizedDescription
+                addLog(addOn.title, .stderr, error.localizedDescription)
             }
             busy[id] = nil
         }
@@ -470,6 +515,7 @@ final class AppModel {
                 self.programs[id] = found
             }
         }
+        refreshLibrary(id)
     }
 
     func togglePin(_ program: InstalledProgram, in id: UUID) {

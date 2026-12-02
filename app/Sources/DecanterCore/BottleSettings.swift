@@ -140,6 +140,12 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public var graphics: GraphicsMode
     /// Per-program choices, keyed by `ProgramOptions.key(for:)`.
     public var programOptions: [String: ProgramOptions]
+    /// Shows Apple's Metal performance overlay (frame rate and more) in programs that draw with Metal.
+    public var showFPS: Bool
+    /// Game add-ons installed in this bottle, by `GameAddOn.id`.
+    public var addOns: [String]
+    /// Programs shown with the games, stored as paths relative to the bottle folder.
+    public var libraryPrograms: [String]
 
     public init(
         id: UUID = UUID(),
@@ -155,7 +161,10 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         applied: AppliedState = AppliedState(),
         engineID: String? = nil,
         graphics: GraphicsMode = .wineDefault,
-        programOptions: [String: ProgramOptions] = [:]
+        programOptions: [String: ProgramOptions] = [:],
+        showFPS: Bool = false,
+        addOns: [String] = [],
+        libraryPrograms: [String] = []
     ) {
         self.formatVersion = 1
         self.id = id
@@ -172,12 +181,16 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         self.engineID = engineID
         self.graphics = graphics
         self.programOptions = programOptions
+        self.showFPS = showFPS
+        self.addOns = addOns
+        self.libraryPrograms = libraryPrograms
     }
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, id, name, windowsVersion, created, environment, dllOverrides
         case retinaMode, esync, msync, pinnedPrograms, applied
         case engineID, graphics, programOptions
+        case showFPS, addOns, libraryPrograms
     }
 
     /// Reads leniently so older or hand-edited files still open.
@@ -198,6 +211,9 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         engineID = try c.decodeIfPresent(String.self, forKey: .engineID)
         graphics = (try? c.decodeIfPresent(GraphicsMode.self, forKey: .graphics)) ?? .wineDefault
         programOptions = (try? c.decodeIfPresent([String: ProgramOptions].self, forKey: .programOptions)) ?? [:]
+        showFPS = (try? c.decodeIfPresent(Bool.self, forKey: .showFPS)) ?? false
+        addOns = (try? c.decodeIfPresent([String].self, forKey: .addOns)) ?? []
+        libraryPrograms = (try? c.decodeIfPresent([String].self, forKey: .libraryPrograms)) ?? []
     }
 
     /// The value for WINEDLLOVERRIDES, e.g. `d3d9=n,b;dxgi=`.

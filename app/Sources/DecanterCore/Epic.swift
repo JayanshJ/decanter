@@ -1,12 +1,31 @@
 import Foundation
 
 /// A Windows game in the signed-in Epic account's library.
-public struct EpicGame: Sendable, Hashable, Identifiable {
+public struct EpicGame: Sendable, Hashable, Identifiable, Codable {
     /// Epic's own identifier, e.g. `9d2d0eb64d5c44529cece33fe2a46482`.
     public var appName: String
     public var title: String
     public var developer: String
+    /// Box art on Epic's servers, from the game's catalog entry.
+    public var cover: URL?
     public var id: String { appName }
+
+    public init(appName: String, title: String, developer: String, cover: URL? = nil) {
+        self.appName = appName
+        self.title = title
+        self.developer = developer
+        self.cover = cover
+    }
+
+    /// The tall box art when the catalog has it, then any other picture it lists.
+    public static func cover(from keyImages: [[String: Any]]) -> URL? {
+        func image(_ type: String) -> URL? {
+            keyImages.first { ($0["type"] as? String) == type }.flatMap { ($0["url"] as? String).flatMap(URL.init(string:)) }
+        }
+        let url = image("DieselGameBoxTall") ?? image("DieselGameBox") ?? image("Thumbnail")
+            ?? keyImages.lazy.compactMap { ($0["url"] as? String).flatMap(URL.init(string:)) }.first
+        return url?.scheme == "https" ? url : nil
+    }
 
     /// Arguments the game is known to need under Wine.
     public var neededArguments: [String] {
@@ -471,8 +490,10 @@ public struct EpicClient: Sendable {
         return list.compactMap { g -> EpicGame? in
             guard let appName = g["app_name"] as? String, !appName.isEmpty else { return nil }
             let title = (g["app_title"] as? String) ?? appName
-            let developer = ((g["metadata"] as? [String: Any])?["developer"] as? String) ?? ""
-            return EpicGame(appName: appName, title: title, developer: developer)
+            let metadata = g["metadata"] as? [String: Any]
+            let developer = (metadata?["developer"] as? String) ?? ""
+            let cover = EpicGame.cover(from: (metadata?["keyImages"] as? [[String: Any]]) ?? [])
+            return EpicGame(appName: appName, title: title, developer: developer, cover: cover)
         }
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }

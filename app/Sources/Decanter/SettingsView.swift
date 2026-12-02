@@ -4,9 +4,21 @@ import SwiftUI
 /// The app's Settings window: which Wine runtime is used and where bottles live.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.standard
 
     var body: some View {
         Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .onChange(of: appearance) { _, new in AppAppearance.apply(new) }
+            } footer: {
+                Text("Black is dark mode with a pure black background.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section {
                 if let rt = model.runtime {
                     LabeledContent("Path") {
@@ -65,6 +77,16 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             }
 
+            Section {
+                D3DMetalStatus()
+            } header: {
+                Text("Apple D3DMetal (optional)")
+            } footer: {
+                Text("D3DMetal is Apple’s translator for DirectX 11 and 12 games. Its licence does not let other apps include it, so \(AppInfo.name) uses your own copy: download the Game Porting Toolkit from developer.apple.com (free Apple Account), then add the disk image here. It is used by game bottles; 32-bit programs in them keep using DXMT.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Bottles") {
                 LabeledContent("Folder") {
                     Text(model.store.bottlesFolder.path)
@@ -105,7 +127,7 @@ struct GamingEngineStatus: View {
                     LabeledContent("Location") {
                         Text(engine.root.path).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
                     }
-                    LabeledContent("Graphics", value: engine.supportedGraphics.map(\.displayName).joined(separator: ", "))
+                    LabeledContent("Graphics", value: model.graphicsChoices(engine).map(\.displayName).joined(separator: ", "))
                     Button("Show in Finder") { model.revealInFinder(engine.root) }
                 }
             } else if let state = model.engineInstall, state.failed == nil {
@@ -126,5 +148,40 @@ struct GamingEngineStatus: View {
                 }
             }
         }
+    }
+}
+
+/// Whether the person's own D3DMetal has been added, with Add and Remove.
+struct D3DMetalStatus: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let copy = model.d3dmetal {
+                Label("Added\(copy.version.map { ", version \($0)" } ?? "")", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("Choose “Apple D3DMetal” as a bottle’s graphics, or for one game in its Launch Options.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Replace…") { model.chooseD3DMetal() }
+                    Button("Show in Finder") { model.revealInFinder(copy.root) }
+                    Spacer()
+                    Button("Remove", role: .destructive) { model.removeD3DMetal() }
+                }
+            } else if model.d3dmetalAdding {
+                ProgressView { Text("Adding D3DMetal…").font(.callout) }
+                    .progressViewStyle(.linear)
+            } else {
+                if let problem = model.d3dmetalProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Not added. DirectX 12 games need it.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Add Game Porting Toolkit…") { model.chooseD3DMetal() }
+            }
+        }
+        .disabled(model.d3dmetalAdding)
     }
 }

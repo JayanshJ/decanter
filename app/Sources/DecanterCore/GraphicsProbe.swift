@@ -5,6 +5,7 @@ public struct GraphicsReport: Sendable, Equatable {
     public enum Layer: String, Sendable, Equatable {
         case dxmt = "DXMT (Metal)"
         case dxvk = "DXVK (Vulkan)"
+        case d3dmetal = "D3DMetal (Apple)"
         case wine = "Wine’s own"
         case other = "Another layer"
         case unknown = "Unknown"
@@ -33,7 +34,9 @@ public struct GraphicsReport: Sendable, Equatable {
 /// A tiny Windows program that draws with Direct3D 11 offscreen and reads the result back.
 /// It tells real translation to Metal apart from Wine's fallback, which also "starts".
 public enum GraphicsProbe {
-    public static func parse(_ output: String) -> GraphicsReport {
+    /// `libraries` is the macOS loader's list of what it loaded (`DYLD_PRINT_LIBRARIES`), asked
+    /// for only when D3DMetal is tried: Apple's framework appearing there is the proof it drew.
+    public static func parse(_ output: String, libraries: String = "") -> GraphicsReport {
         var adapter: String?
         var loaded: [String: Bool] = [:]
         var pixels = false
@@ -56,6 +59,7 @@ public enum GraphicsProbe {
         if loaded["winemetal.dll"] == true { layer = .dxmt }
         else if loaded["vulkan-1.dll"] == true { layer = .dxvk }
         else if loaded["wined3d.dll"] == true { layer = .wine }
+        else if libraries.contains("/D3DMetal.framework/") { layer = .d3dmetal }
         else if loaded["d3d11.dll"] == true { layer = .other }
         else { layer = .unknown }
         return GraphicsReport(adapter: adapter, layer: layer, pixelsCorrect: pixels, failure: failure, output: output)
@@ -80,8 +84,10 @@ public enum GraphicsProbe {
             .appendingPathComponent("\(AppInfo.name)-GraphicsTest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let program = try writeProgram(to: folder)
-        let r = try await controller.run(bottle, [program.path], timeout: 180, graphics: graphics)
-        var report = parse(r.stdout)
+        let apple = (graphics ?? bottle.settings.graphics) == .d3dmetal
+        let r = try await controller.run(bottle, [program.path], timeout: 180, graphics: graphics,
+                                         extraEnvironment: apple ? ["DYLD_PRINT_LIBRARIES": "1"] : [:])
+        var report = parse(r.stdout, libraries: apple ? r.stderr : "")
         if r.timedOut { report.failure = "the test took too long" }
         else if report.failure == nil && !report.pixelsCorrect && r.status != 0 {
             report.failure = "the test program stopped with exit code \(r.status)"

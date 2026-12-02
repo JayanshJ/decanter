@@ -39,10 +39,14 @@ struct BottleSettingsView: View {
                 if let engine = model.engine(for: bottleID) {
                     Section {
                         Picker(selection: binding(\.graphics, default: .wineDefault)) {
-                            ForEach(engine.supportedGraphics) { Text($0.plainName).tag($0) }
+                            ForEach(model.graphicsChoices(engine)) { Text($0.plainName).tag($0) }
                         } label: {
                             Text("Graphics")
                             Text(bottle.settings.graphics.summary)
+                        }
+                        Toggle(isOn: binding(\.showFPS, default: false)) {
+                            Text("Show FPS counter")
+                            Text("Apple’s Metal overlay in the corner of a game: frame rate and frame time.")
                         }
                         LabeledContent {
                             Button("Test") { model.testGraphics(bottleID) }
@@ -62,6 +66,31 @@ struct BottleSettingsView: View {
                         Label("This bottle needs the gaming engine “\(missing)”, which is not installed. Download it in \(AppInfo.name) › Settings.",
                               systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
+                    }
+                }
+
+                if model.controller != nil, bottle.settings.engineID == nil || model.engine(for: bottleID) != nil {
+                    Section {
+                        ForEach(GameAddOn.all) { addOn in
+                            LabeledContent {
+                                if model.isInstalled(addOn, in: bottleID) {
+                                    Label("Installed", systemImage: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                } else {
+                                    Button("Install") { model.installAddOn(addOn, in: bottleID) }
+                                        .disabled(model.busy[bottleID] != nil)
+                                        .accessibilityLabel("Install \(addOn.title)")
+                                }
+                            } label: {
+                                Text(addOn.title)
+                                Text("\(addOn.summary) \(addOn.downloadSize / 1_048_576) MB download.")
+                            }
+                        }
+                    } header: {
+                        Text("Add-ons")
+                    } footer: {
+                        Text("Downloaded from Microsoft and checked before they are installed. Progress shows under the bottle’s name.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
 
@@ -252,6 +281,7 @@ extension GraphicsMode {
         case .dxmt: "Metal (DXMT, recommended)"
         case .dxvk: "Vulkan (DXVK)"
         case .wineDefault: "Basic (Wine’s own)"
+        case .d3dmetal: "Apple D3DMetal (DirectX 12)"
         }
     }
 }

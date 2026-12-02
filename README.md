@@ -25,11 +25,16 @@ For games it downloads a separate gaming engine: a Wine build with [DXMT](https:
 - **Run anything.** Open `.exe`, `.msi`, `.bat` and `.lnk` files, or drag them onto the window. Installed programs appear from the bottle's Start Menu and can be pinned.
 - **Gaming engine.** One click downloads it. Every part is checked against a pinned SHA-256 before it is unpacked.
 - **Graphics choice.** Pick Metal (DXMT), Vulkan (DXVK) or Wine's own Direct3D per bottle, or per program.
+- **Apple D3DMetal, with your own copy.** Download Apple's Game Porting Toolkit yourself (free, from developer.apple.com) and add the disk image in Settings. Bottles can then draw DirectX 11 and 12 games with Apple's translator. Decanter never includes or downloads D3DMetal.
 - **Graphics test.** A built-in Direct3D 11 test draws a picture, reads the pixels back, and tells you which layer really answered.
 - **Game launchers.** Install the Rockstar Games Launcher or Steam with the settings they are known to need.
 - **Epic Games library.** Sign in, then download and play the Windows games you own on Epic, without Epic's own launcher. Downloads keep going when the app is closed and can be stopped and resumed.
+- **Games shelf.** Games installed through Steam or Epic in a bottle appear together at the top of its page, with their store's cover art and one-click Play. Any other program can be put there too (right-click › Show with Games).
+- **Game add-ons.** Visual C++ 2015–2022, the .NET Desktop Runtime 8 and 10, and the June 2010 DirectX extras, installed silently from a bottle's Settings. They come from Microsoft, are checked against a pinned SHA-256, and only count as installed once Microsoft's files are really in the bottle.
+- **FPS counter.** One switch turns on Apple's Metal performance overlay (frame rate and frame time) in a bottle's games.
 - **Launch options.** Extra arguments and a different graphics layer for a single program.
 - **Windows tools.** Wine Configuration, Registry Editor, Task Manager, Control Panel and a command prompt for each bottle, in the toolbar's **More** menu.
+- **Black, dark or light.** Black is the default: dark mode with pure black behind every page. Change it in Decanter › Settings › Appearance.
 - **Log.** See what Wine and your programs print while they run. It stays hidden until you open it from **More › Show Log**, or from a program that stopped with an error.
 - **Command line.** Everything important also works without the window, for scripts and checks.
 
@@ -49,13 +54,17 @@ Measured on an Apple M4 Mac running macOS 27. Nothing here is promised beyond wh
 | Rockstar Games Launcher | Installs into a Games bottle, signs in, and starts a game. |
 | Grand Theft Auto V | The Epic copy of the Legacy edition starts: the Rockstar launcher accepts it and the game opens its window, without BattlEye, so story mode only. How well it plays has not been measured yet. |
 | Epic Games library | Sign-in, reading the library, downloading (with stop and resume) and starting a game work. Tried with one game, Grand Theft Auto V. |
+| Game add-ons | All three installed in a test game bottle and in an everyday bottle. Microsoft's Visual C++ DLLs replace Wine's and load ("native" in Wine's trace); `dotnet --list-runtimes` lists 8.0.34 and 10.0.15; with the DirectX extras, d3dx9/d3dx11/d3dcompiler_43 load Microsoft's copies while XInput and XAudio stay Wine's own, and the graphics test still passes. Not yet tried with a game that needed them. |
+| FPS counter | Sets Apple's `MTL_HUD_ENABLED`. The overlay has not been seen in a game yet. |
+| Games shelf | Steam games are read from the bottle's manifests and shown with Steam's cover art (tried with a sample manifest). Play from the shelf, and Epic's covers, have not been tried with a real installed game. |
 | Steam | The recipe is written but has not been run yet. |
 | DXVK | Included, but it fails the built-in drawing test. Keep it as a fallback for a launcher window that stays black. |
+| Apple D3DMetal | Tried with Game Porting Toolkit 4.0 beta 3. The Direct3D 11 and 12 tests draw correctly, and the macOS loader shows Apple's D3DMetal.framework doing it. DXMT fails the Direct3D 12 test. A 32-bit program in a D3DMetal bottle draws with DXMT. Not yet tried with a real game. |
 
 What will not work, on this or any Wine-based app:
 
 - Games whose anti-cheat needs a Windows kernel driver, such as GTA Online, Valorant and Fortnite.
-- Direct3D 12-only games. Apple's D3DMetal can run some of them, but its licence does not allow other apps to ship it, so Decanter leaves it out.
+- Direct3D 12-only games, unless you add your own copy of Apple's D3DMetal (see Features). Its licence does not let other apps ship it, so Decanter never includes it.
 
 ## Get started
 
@@ -129,7 +138,7 @@ Wine provides the Windows system itself. DXMT replaces Direct3D with a version t
 | MoltenVK | Vulkan on Metal, by the Khronos Group, built by Highball | Apache-2.0 |
 | Libraries | The [Sikarugir](https://github.com/Sikarugir-App) project's library pack (GStreamer, DXVK and others) | Mixed open-source licences |
 
-These are community builds, not signed by a company. Decanter pins the exact files by SHA-256 and refuses to install anything that does not match. Apple's D3DMetal, which the library pack also carries, is deleted during install, and the install fails if any of it is left.
+These are community builds, not signed by a company. Decanter pins the exact files by SHA-256 and refuses to install anything that does not match. The library pack also carries a copy of Apple's D3DMetal. Decanter deletes it during install, and the install fails if any of it is left: D3DMetal is only used from a Game Porting Toolkit you downloaded from Apple yourself.
 
 ## Command line
 
@@ -142,6 +151,7 @@ BIN=build/Decanter.app/Contents/MacOS/Decanter
 $BIN --check                    # which Wine and which engines were found
 $BIN --install-engine           # download, verify and install the gaming engine
 $BIN --graphics-test            # Direct3D 11 through each graphics layer, in a temporary bottle
+$BIN --d3dmetal add ~/Downloads/<Game Porting Toolkit>.dmg   # your own copy of Apple's D3DMetal
 $BIN --create-bottle "Games" --gaming
 $BIN --setup rockstar --bottle "Games"      # or: steam
 $BIN --run "Games" "drive_c/Program Files/App/app.exe"

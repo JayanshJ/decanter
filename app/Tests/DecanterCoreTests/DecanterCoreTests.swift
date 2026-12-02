@@ -114,6 +114,19 @@ final class EnvironmentTests: XCTestCase {
         XCTAssertNil(env["bad key"])
         XCTAssertEqual(env["WINEDEBUG"], "-all")
         XCTAssertEqual(env["PATH"], "/usr/bin")
+        XCTAssertNil(env["MTL_HUD_ENABLED"])
+    }
+
+    func testFPSCounterTurnsOnMetalsOverlayUnlessThePersonSaysOtherwise() {
+        var s = BottleSettings(name: "F")
+        s.showFPS = true
+        let prefix = URL(fileURLWithPath: "/tmp/b")
+        var env = WineEnvironment.forBottle(prefix: prefix, settings: s, runtime: runtime, inherited: [:])
+        XCTAssertEqual(env["MTL_HUD_ENABLED"], "1")
+        // The person's own variable still wins.
+        s.environment = [EnvironmentEntry(key: "MTL_HUD_ENABLED", value: "0")]
+        env = WineEnvironment.forBottle(prefix: prefix, settings: s, runtime: runtime, inherited: [:])
+        XCTAssertEqual(env["MTL_HUD_ENABLED"], "0")
     }
 
     func testWindowsPaths() throws {
@@ -374,7 +387,7 @@ final class EngineTests: XCTestCase {
         let engine = try XCTUnwrap(makeEngine().engine(id: "test-engine"))
         XCTAssertTrue(engine.supports(.dxmt))
         XCTAssertFalse(engine.supports(.dxvk), "DXVK is not offered when its files are missing")
-        XCTAssertEqual(engine.supportedGraphics, [.wineDefault, .dxmt])
+        XCTAssertEqual(GraphicsMode.allCases.filter { engine.supports($0, d3dmetal: nil) }, [.wineDefault, .dxmt])
     }
 
     func testEnvironmentSelectsTheGraphicsLayer() throws {
@@ -428,11 +441,17 @@ final class EngineTests: XCTestCase {
         XCTAssertNil(s.engineID)
         XCTAssertEqual(s.graphics, .wineDefault)
         XCTAssertTrue(s.programOptions.isEmpty)
+        XCTAssertFalse(s.showFPS)
+        XCTAssertTrue(s.addOns.isEmpty)
+        XCTAssertTrue(s.libraryPrograms.isEmpty)
 
         // A whole-second date, because the file stores dates to the second.
         var new = BottleSettings(name: "New", created: Date(timeIntervalSince1970: 1_800_000_000),
                                  engineID: "e", graphics: .dxmt)
         new.programOptions["drive_c/game/game.exe"] = ProgramOptions(arguments: "-nobattleye", graphics: .dxvk)
+        new.showFPS = true
+        new.addOns = ["vcredist"]
+        new.libraryPrograms = ["drive_c/Program Files/Rockstar Games/GTAV/PlayGTAV.exe"]
         let back = try JSONDecoder.decanter.decode(BottleSettings.self, from: JSONEncoder.decanter.encode(new))
         XCTAssertEqual(back, new)
     }

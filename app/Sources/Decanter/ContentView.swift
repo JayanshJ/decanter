@@ -10,6 +10,7 @@ struct ContentView: View {
         @Bindable var model = model
         NavigationSplitView {
             SidebarView()
+                .pageBackground()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
         } detail: {
             VStack(spacing: 0) {
@@ -21,18 +22,22 @@ struct ContentView: View {
                         .frame(height: logHeight)
                 }
             }
+            .pageBackground()
         }
         .navigationTitle(model.selectedBottle?.name ?? AppInfo.name)
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
+        .toolbarPageBackground()
         .sheet(isPresented: $model.showNewBottle) {
-            NewBottleSheet()
+            NewBottleSheet().pageBackground()
         }
         .sheet(item: $model.launchOptions) { target in
-            LaunchOptionsSheet(target: target)
+            LaunchOptionsSheet(target: target).pageBackground()
         }
-        .sheet(item: $model.epicTarget) { target in
-            EpicSheet(bottleID: target.bottleID)
+        .sheet(item: $model.epicTarget, onDismiss: {
+            if let id = model.selectedBottleID { model.refreshLibrary(id) }
+        }) { target in
+            EpicSheet(bottleID: target.bottleID).pageBackground()
         }
         .alert("Rename Bottle", isPresented: Binding(
             get: { model.renaming != nil }, set: { if !$0 { model.renaming = nil } })

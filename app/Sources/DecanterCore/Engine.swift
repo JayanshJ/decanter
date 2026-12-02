@@ -9,6 +9,9 @@ public enum GraphicsMode: String, Codable, CaseIterable, Sendable, Identifiable 
     case dxmt
     /// Direct3D 10/11 translated to Vulkan by DXVK, then to Metal by MoltenVK.
     case dxvk
+    /// Direct3D 11 and 12 translated to Metal by Apple's D3DMetal, from the person's own copy of
+    /// the Game Porting Toolkit. 64-bit programs only.
+    case d3dmetal
 
     public var id: String { rawValue }
 
@@ -17,6 +20,7 @@ public enum GraphicsMode: String, Codable, CaseIterable, Sendable, Identifiable 
         case .wineDefault: "Wine’s own"
         case .dxmt: "DXMT (Direct3D 10/11 to Metal)"
         case .dxvk: "DXVK (Direct3D 10/11 to Vulkan)"
+        case .d3dmetal: "D3DMetal (Direct3D 11/12 to Metal, Apple)"
         }
     }
 
@@ -25,6 +29,7 @@ public enum GraphicsMode: String, Codable, CaseIterable, Sendable, Identifiable 
         case .wineDefault: "Wine’s built-in Direct3D. Good for older and simple programs."
         case .dxmt: "Draws Direct3D 10 and 11 games with Metal. The usual choice for games."
         case .dxvk: "An alternative for programs that show a black or empty window with Metal."
+        case .d3dmetal: "Apple’s translator from your Game Porting Toolkit, for DirectX 11 and 12 games. 32-bit programs in the bottle use DXMT."
         }
     }
 }
@@ -45,22 +50,27 @@ public struct Engine: Sendable, Hashable, Identifiable {
     public var frameworks: URL { root.appendingPathComponent("frameworks", isDirectory: true) }
     public var runtime: WineRuntime { WineRuntime(root: wineRoot, source: .engine) }
 
-    /// The folder Wine searches before its own DLLs for this graphics mode.
-    public func overlay(for mode: GraphicsMode) -> URL? {
+    /// The folder Wine searches before its own DLLs for this graphics mode. D3DMetal is not part
+    /// of the engine: it comes from the person's own copy, when one has been added.
+    public func overlay(for mode: GraphicsMode, d3dmetal: D3DMetalCopy? = D3DMetalStore().current) -> URL? {
         let folder: URL
         switch mode {
         case .wineDefault: return nil
+        case .d3dmetal: guard let d3dmetal else { return nil }; folder = d3dmetal.wineFolder
         case .dxmt: folder = root.appendingPathComponent("renderers/dxmt/wine", isDirectory: true)
         case .dxvk: folder = frameworks.appendingPathComponent("renderer/dxvk/wine", isDirectory: true)
         }
         return FileManager.default.fileExists(atPath: folder.path) ? folder : nil
     }
 
-    public func supports(_ mode: GraphicsMode) -> Bool {
-        mode == .wineDefault || overlay(for: mode) != nil
+    public func supports(_ mode: GraphicsMode, d3dmetal: D3DMetalCopy? = D3DMetalStore().current) -> Bool {
+        mode == .wineDefault || overlay(for: mode, d3dmetal: d3dmetal) != nil
     }
 
-    public var supportedGraphics: [GraphicsMode] { GraphicsMode.allCases.filter(supports) }
+    public var supportedGraphics: [GraphicsMode] {
+        let copy = D3DMetalStore().current
+        return GraphicsMode.allCases.filter { supports($0, d3dmetal: copy) }
+    }
 
     /// What every program on this engine needs to find its libraries.
     public func environment() -> [String: String] {

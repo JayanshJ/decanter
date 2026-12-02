@@ -13,7 +13,7 @@ enum ScreenshotHost {
     static func run(
         output: URL, bottle: String? = nil, tab: String? = nil, appearance: String? = nil, height: Double? = nil,
         hideLog: Bool = false, view: String? = nil, seconds: Double? = nil, sample: Bool = false,
-        showLog: Bool = false, width: Double? = nil
+        showLog: Bool = false, width: Double? = nil, fetchCovers: Bool = false
     ) -> Never {
         let app = NSApplication.shared
         // An accessory app never becomes active on its own, so the person's focus stays put.
@@ -22,6 +22,7 @@ enum ScreenshotHost {
 
         let model = AppModel.shared
         model.screenshotMode = true
+        model.screenshotFetchesCovers = fetchCovers
         model.start()
         if hideLog { model.showLog = false }
         if showLog { model.showLog = true }
@@ -39,24 +40,33 @@ enum ScreenshotHost {
                 let lnk = b.url.appendingPathComponent("drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs/\(name).lnk")
                 return InstalledProgram(id: name, name: name, shortcut: lnk, windowsTarget: "C:\\Program Files\\\(name)\\\(name).exe")
             }
+            // Made-up games with drawn covers: screenshots never fetch real cover art.
+            model.storeGames[id] = [
+                LibraryGame(store: .steam, key: "sample-1", title: "Skyline Racer"),
+                LibraryGame(store: .epic, key: "sample-2", title: "Hollow Keep"),
+                LibraryGame(store: .steam, key: "sample-3", title: "Star Courier"),
+                LibraryGame(store: .epic, key: "sample-4", title: "Tidebreaker"),
+                LibraryGame(store: .program, key: "sample-5", title: "Lanterns of Ost"),
+            ]
             model.refreshProgramsDisabled = true
         }
-        switch appearance?.lowercased() {
-        case "light": app.appearance = NSAppearance(named: .aqua)
-        case "dark": app.appearance = NSAppearance(named: .darkAqua)
-        default: break
+        if let look = appearance.flatMap({ AppAppearance(rawValue: $0.lowercased()) }) {
+            AppAppearance.useWithoutSaving(look)
         }
+        AppAppearance.apply(.current)
 
         // `--view epic` draws the Epic Games screen on its own, since a sheet cannot be photographed.
         let root: AnyView
         if view?.lowercased() == "epic", let id = model.selectedBottleID {
-            root = AnyView(EpicSheet(bottleID: id).environment(model))
+            root = AnyView(EpicSheet(bottleID: id).environment(model).pageBackground())
         } else if view?.lowercased() == "newbottle" {
-            root = AnyView(NewBottleSheet().environment(model).padding(.top, 28))
+            root = AnyView(NewBottleSheet().environment(model).padding(.top, 28).pageBackground())
+        } else if view?.lowercased() == "settings" {
+            root = AnyView(SettingsView().environment(model).padding(.top, 28).pageBackground())
         } else {
             root = AnyView(ContentView().environment(model).frame(minWidth: 820, minHeight: 520))
         }
-        let isEpic = ["epic", "newbottle"].contains(view?.lowercased() ?? "")
+        let isEpic = ["epic", "newbottle", "settings"].contains(view?.lowercased() ?? "")
         let hosting = NSHostingController(rootView: root)
         hosting.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentViewController: hosting)

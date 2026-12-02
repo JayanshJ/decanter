@@ -4,6 +4,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppAppearance.apply(.current)
         // When run straight from the build folder there is no bundle icon; draw ours.
         if Bundle.main.bundleURL.pathExtension != "app" {
             NSApp.applicationIconImage = IconRenderer.image(size: 512)
@@ -32,6 +33,7 @@ struct DecanterApp: App {
         Settings {
             SettingsView()
                 .environment(model)
+                .pageBackground()
         }
     }
 }

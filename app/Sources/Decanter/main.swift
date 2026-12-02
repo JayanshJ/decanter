@@ -13,17 +13,19 @@ func usage() -> String {
       \(AppInfo.name) --check                 print the Wine runtime path and version
       \(AppInfo.name) --self-test             make a temporary bottle, run cmd /c echo in it, delete it
       \(AppInfo.name) --list                  list bottles and their programs
-      \(AppInfo.name) --create-bottle <name> [--windows win11|win10|win81|win7] [--gaming] [--graphics wine|dxmt|dxvk]
+      \(AppInfo.name) --create-bottle <name> [--windows win11|win10|win81|win7] [--gaming] [--graphics wine|dxmt|dxvk|d3dmetal]
       \(AppInfo.name) --engines               list engines and whether they are installed
       \(AppInfo.name) --install-engine [id]   download, verify and install the gaming engine
-      \(AppInfo.name) --graphics-test         draw with Direct3D 11 in a temporary gaming bottle and check the result
+      \(AppInfo.name) --graphics-test [--bottle <name>]  draw with Direct3D 11 (in a temporary gaming bottle, or that bottle) and check it
       \(AppInfo.name) --setup <rockstar|steam> --bottle <name> [--settings-only]
                                           apply a launcher's settings to a bottle and run its installer
+      \(AppInfo.name) --addons list|install <id> --bottle <name>   game add-ons: vcredist, dotnet-desktop, directx-jun2010
+      \(AppInfo.name) --d3dmetal status|add <dmg or folder>|remove   your own copy of Apple's D3DMetal (Game Porting Toolkit)
       \(AppInfo.name) --run <bottle> <file> [arguments…]   start a program in a bottle and wait for it
       \(AppInfo.name) --start <bottle> <program name>       start an installed program from its Start Menu shortcut
       \(AppInfo.name) --epic <action>                       Epic Games: status, setup, login, list, install, progress, stop, run
       \(AppInfo.name) --screenshot <file.png> draw the window once and save it as a picture
-                                          (optional: --bottle <name> --tab programs|tools|settings --appearance light|dark --height <points> --hide-log --view epic --seconds <n>)
+                                          (optional: --bottle <name> --tab programs|settings --appearance black|dark|light|system --height <points> --hide-log --view epic|newbottle|settings --seconds <n>)
       \(AppInfo.name) --render-icon <folder>  write the app icon PNGs (used by build.sh)
     """
 }
@@ -94,6 +96,10 @@ if arguments.contains("--help") || arguments.contains("-h") {
     let id = i + 1 < arguments.count && !arguments[i + 1].hasPrefix("--") ? arguments[i + 1] : nil
     runBlocking { await Diagnostics.installEngine(id: id) }
 } else if arguments.contains("--graphics-test") {
+    if let b = arguments.firstIndex(of: "--bottle"), b + 1 < arguments.count {
+        let name = arguments[b + 1]
+        runBlocking { await Diagnostics.graphicsTest(bottleName: name) }
+    }
     runBlocking { await Diagnostics.graphicsTest() }
 } else if let i = arguments.firstIndex(of: "--setup") {
     guard i + 1 < arguments.count, let b = arguments.firstIndex(of: "--bottle"), b + 1 < arguments.count else {
@@ -107,6 +113,12 @@ if arguments.contains("--help") || arguments.contains("-h") {
     let bottle = arguments[i + 1], file = arguments[i + 2]
     let rest = Array(arguments[(i + 3)...])
     runBlocking { await Diagnostics.run(bottleName: bottle, file: file, arguments: rest) }
+} else if let i = arguments.firstIndex(of: "--addons") {
+    let rest = Array(arguments[(i + 1)...])
+    runBlocking { await Diagnostics.addOns(rest) }
+} else if let i = arguments.firstIndex(of: "--d3dmetal") {
+    let rest = Array(arguments[(i + 1)...])
+    runBlocking { await Diagnostics.d3dmetal(rest) }
 } else if let i = arguments.firstIndex(of: "--epic") {
     let rest = Array(arguments[(i + 1)...])
     runBlocking { await Diagnostics.epic(rest) }
@@ -129,7 +141,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
             bottle: value("--bottle"), tab: value("--tab"), appearance: value("--appearance"),
             height: value("--height").flatMap(Double.init), hideLog: arguments.contains("--hide-log"), view: value("--view"),
             seconds: value("--seconds").flatMap(Double.init), sample: arguments.contains("--sample"),
-            showLog: arguments.contains("--show-log"), width: value("--width").flatMap(Double.init))
+            showLog: arguments.contains("--show-log"), width: value("--width").flatMap(Double.init),
+            fetchCovers: arguments.contains("--fetch-covers"))
     }
 } else {
     MainActor.assumeIsolated {

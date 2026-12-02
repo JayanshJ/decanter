@@ -28,6 +28,8 @@ extension AppModel {
             do {
                 epic.games = try await client.library(refresh: reloadLibrary)
                 epic.message = nil
+                // Remembered so the bottle's games show titles and covers without asking Epic again.
+                try? EpicCatalogCache(client: client).save(epic.games)
             } catch {
                 epic.message = error.localizedDescription
             }
@@ -58,6 +60,7 @@ extension AppModel {
         if justFinished {
             addLog("Epic Games", .info, "A download finished")
             Task { await epicReloadInstalled() }
+            for b in bottles { refreshLibrary(b.id) }
         }
     }
 
@@ -151,17 +154,24 @@ extension AppModel {
         let target = epicBottle(for: game, fallback: bottleID)
         epic.working = "Starting \(game.title)…"
         epic.message = nil
+        // Shown under the bottle's name too, for a game started from the shelf.
+        let showsBusy = busy[target] == nil
+        if showsBusy { busy[target] = epic.working }
         Task {
             do {
                 let details = try await epicClient.launchDetails(appName: game.appName)
+                if showsBusy { busy[target] = nil }
                 epic.working = nil
                 epicTarget = nil
                 await launch(target, title: game.title, logArguments: false) { controller, bottle, output in
                     try controller.start(bottle, epic: details, companion: game.companion, needed: game.neededArguments, output: output)
                 }
             } catch {
+                if showsBusy { busy[target] = nil }
                 epic.working = nil
                 epic.message = error.localizedDescription
+                // Started from the games shelf, with the Epic screen closed: say it where it is seen.
+                if epicTarget == nil { errorMessage = error.localizedDescription }
                 addLog(game.title, .stderr, error.localizedDescription)
             }
         }

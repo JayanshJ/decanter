@@ -52,6 +52,20 @@ extension Diagnostics {
         }
     }
 
+    /// `--graphics-test --bottle <name>`: the Direct3D 11 test in an existing bottle, with its own graphics setting.
+    public static func graphicsTest(bottleName: String, print say: @escaping Say = { print($0) }) async -> Int32 {
+        guard let (_, bottle) = findBottle(bottleName, say: say) else { return 1 }
+        do {
+            let report = try await GraphicsProbe.run(controller: defaultController(), bottle: bottle)
+            say("\(bottle.name): \(report.summary)")
+            say(report.passed ? "PASS" : "FAIL")
+            return report.passed ? 0 : 1
+        } catch {
+            say("FAIL: \(error.localizedDescription)")
+            return 1
+        }
+    }
+
     /// `--graphics-test`: a temporary gaming bottle, the Direct3D 11 test in each graphics mode.
     public static func graphicsTest(print say: @escaping Say = { print($0) }) async -> Int32 {
         let started = Date()
@@ -93,6 +107,12 @@ extension Diagnostics {
                 if dxvk.layer == .dxvk && !dxvk.passed {
                     say("  DXVK started but did not draw this test correctly; keep it as a fallback for launcher windows only.")
                 }
+            }
+            if controller.d3dmetal != nil {
+                let apple = try await GraphicsProbe.run(controller: controller, bottle: b, graphics: .d3dmetal)
+                say("D3DMetal (your copy): \(apple.summary)")
+                if !apple.passed { failures.append("D3DMetal did not draw correctly") }
+                if apple.layer != .d3dmetal { failures.append("D3DMetal was selected but the program ran on \(apple.layer.rawValue)") }
             }
         } catch {
             failures.append(error.localizedDescription)

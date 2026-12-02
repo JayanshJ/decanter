@@ -26,7 +26,8 @@ public enum WineEnvironment {
         engine: Engine? = nil,
         graphics: GraphicsMode? = nil,
         extra: [String: String] = [:],
-        inherited: [String: String] = ProcessInfo.processInfo.environment
+        inherited: [String: String] = ProcessInfo.processInfo.environment,
+        d3dmetal: D3DMetalCopy? = nil
     ) -> [String: String] {
         var env = base(inherited)
         env["WINEPREFIX"] = prefix.path
@@ -36,8 +37,20 @@ public enum WineEnvironment {
             // Errors are worth seeing in the log for games; Wine's "fixme" chatter is not.
             if inherited["WINEDEBUG"] == nil { env["WINEDEBUG"] = "fixme-all" }
             for (key, value) in engine.environment() { env[key] = value }
-            if let overlay = engine.overlay(for: graphics ?? settings.graphics) {
+            let mode = graphics ?? settings.graphics
+            if let overlay = engine.overlay(for: mode, d3dmetal: d3dmetal) {
                 env["WINEDLLPATH_PREPEND"] = overlay.path
+            }
+            if mode == .d3dmetal, let d3dmetal {
+                // D3DMetal is 64-bit only. DXMT, searched second, draws for 32-bit programs
+                // (launchers, older games), which would otherwise get Wine's own Direct3D.
+                if let dxmt = engine.overlay(for: .dxmt) {
+                    env["WINEDLLPATH_PREPEND"] = d3dmetal.wineFolder.path + ":" + dxmt.path
+                }
+                // The engine's Wine (CrossOver's source) loads Apple's bridge library from here.
+                env["CX_APPLEGPTK_LIBD3DSHARED_PATH"] = d3dmetal.sharedLibrary.path
+                env["DYLD_FALLBACK_FRAMEWORK_PATH"] = [d3dmetal.external.path, env["DYLD_FALLBACK_FRAMEWORK_PATH"]]
+                    .compactMap { $0 }.joined(separator: ":")
             }
         }
 
@@ -47,6 +60,8 @@ public enum WineEnvironment {
 
         if settings.esync { env["WINEESYNC"] = "1" } else { env.removeValue(forKey: "WINEESYNC") }
         if settings.msync { env["WINEMSYNC"] = "1" } else { env.removeValue(forKey: "WINEMSYNC") }
+        // Apple's Metal performance overlay: frame rate and frame time in the corner of Metal drawing.
+        if settings.showFPS { env["MTL_HUD_ENABLED"] = "1" }
 
         // The person's own variables come last so they can override anything above.
         for entry in settings.environment {

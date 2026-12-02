@@ -24,9 +24,12 @@ struct ProgramsView: View {
     @State private var showSecondary = false
 
     private let columns = [GridItem(.adaptive(minimum: 118, maximum: 150), spacing: 14, alignment: .top)]
+    private let gameColumns = [GridItem(.adaptive(minimum: 140, maximum: 180), spacing: 18, alignment: .top)]
 
     var body: some View {
-        let all = model.programs[bottleID] ?? []
+        let games = model.libraryGames(bottleID)
+        let onShelf = Set(model.bottle(bottleID)?.settings.libraryPrograms ?? [])
+        let all = (model.programs[bottleID] ?? []).filter { !onShelf.contains($0.id) }
         let pinnedIDs = model.bottle(bottleID)?.settings.pinnedPrograms ?? []
         let pinned = pinnedIDs.compactMap { id in all.first { $0.id == id } }
         let others = all.filter { !pinnedIDs.contains($0.id) && (showSecondary || !$0.isSecondary) }
@@ -41,9 +44,17 @@ struct ProgramsView: View {
                         ForEach(sessions) { SessionRow(session: $0) }
                     }
                 }
-                if shown.isEmpty {
+                if !games.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        SectionTitle("Games")
+                        LazyVGrid(columns: gameColumns, alignment: .leading, spacing: 22) {
+                            ForEach(games) { GameCard(game: $0, bottleID: bottleID) }
+                        }
+                    }
+                }
+                if shown.isEmpty && games.isEmpty {
                     EmptyBottleView(bottleID: bottleID)
-                } else {
+                } else if !shown.isEmpty || hiddenCount > 0 {
                     VStack(alignment: .leading, spacing: 12) {
                         SectionTitle("Programs")
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
@@ -60,9 +71,9 @@ struct ProgramsView: View {
                             .font(.callout)
                         }
                     }
-                    if model.isGaming(bottleID) {
-                        StoresSection(bottleID: bottleID, title: "Add a game store")
-                    }
+                }
+                if (!shown.isEmpty || !games.isEmpty) && model.isGaming(bottleID) {
+                    StoresSection(bottleID: bottleID, title: "Add a game store")
                 }
             }
             .padding(24)
@@ -272,6 +283,7 @@ struct ProgramTile: View {
         .contextMenu {
             Button("Open") { model.run(program: program, in: bottleID) }
             Button(pinned ? "Unpin" : "Pin to Top") { model.togglePin(program, in: bottleID) }
+            Button("Show with Games") { model.toggleLibrary(program, in: bottleID) }
             Button("Launch Options…") { model.editLaunchOptions(program, in: bottleID) }
             Divider()
             if let target = program.target { Button("Show Program in Finder") { model.revealInFinder(target) } }
@@ -374,7 +386,7 @@ struct LaunchOptionsSheet: View {
                 if let engine = model.engine(for: target.bottleID) {
                     Picker("Graphics", selection: $graphics) {
                         Text("Same as the bottle").tag(GraphicsMode?.none)
-                        ForEach(engine.supportedGraphics) { Text($0.plainName).tag(GraphicsMode?.some($0)) }
+                        ForEach(model.graphicsChoices(engine)) { Text($0.plainName).tag(GraphicsMode?.some($0)) }
                     }
                 }
             }
@@ -400,6 +412,108 @@ struct LaunchOptionsSheet: View {
             let saved = model.bottle(target.bottleID)?.settings.programOptions[target.key] ?? ProgramOptions()
             arguments = saved.arguments
             graphics = saved.graphics
+        }
+    }
+}
+
+/// One game on the shelf: its cover, and Play on hover or click.
+struct GameCard: View {
+    @Environment(AppModel.self) private var model
+    let game: LibraryGame
+    let bottleID: UUID
+    @State private var hovering = false
+
+    var body: some View {
+        Button { model.play(game, in: bottleID) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                CoverArt(game: game, image: model.covers[game.id])
+                    .overlay {
+                        ZStack {
+                            Color.black.opacity(0.35)
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 46))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color.black.opacity(0.35))
+                        }
+                        .opacity(hovering ? 1 : 0)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08)))
+                    .shadow(color: .black.opacity(hovering ? 0.45 : 0.25), radius: hovering ? 10 : 4, y: hovering ? 6 : 2)
+                    .scaleEffect(hovering ? 1.025 : 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(game.title)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                    Text(game.store.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.snappy(duration: 0.18)) { hovering = inside } }
+        .onAppear { model.loadCover(game) }
+        .help("Play \(game.title)")
+        .contextMenu {
+            Button("Play") { model.play(game, in: bottleID) }
+            switch game.store {
+            case .program:
+                if let p = model.programs[bottleID]?.first(where: { $0.id == game.key }) {
+                    Button("Launch Options…") { model.editLaunchOptions(p, in: bottleID) }
+                    Button("Move to Programs") { model.toggleLibrary(p, in: bottleID) }
+                }
+            case .epic:
+                Button("Open Epic Games…") { model.openEpic(bottleID) }
+            case .steam:
+                EmptyView()
+            }
+        }
+        .accessibilityLabel("\(game.title), from \(game.store.displayName)")
+        .accessibilityHint("Starts the game")
+    }
+}
+
+/// A game's cover, or a drawn one with its title while there is none.
+struct CoverArt: View {
+    let game: LibraryGame
+    let image: NSImage?
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(nsImage: image).resizable().scaledToFill()
+                } else {
+                    drawn
+                }
+            }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+
+    private var drawn: some View {
+        let hue = Double(abs(game.title.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }) % 360) / 360
+        return ZStack(alignment: .bottomLeading) {
+            LinearGradient(
+                colors: [Color(hue: hue, saturation: 0.55, brightness: 0.55),
+                         Color(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.75, brightness: 0.22)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(.white.opacity(0.18))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(14)
+            Text(game.title)
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(3)
+                .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+                .padding(12)
         }
     }
 }

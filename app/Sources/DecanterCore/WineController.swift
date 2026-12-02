@@ -87,14 +87,18 @@ public struct WineController: Sendable {
     public var runtime: WineRuntime?
     public var engines: EngineStore
     public var inheritedEnvironment: [String: String]
+    /// The person's own copy of Apple's D3DMetal, if they added one.
+    public var d3dmetal: D3DMetalCopy?
 
     public init(
         runtime: WineRuntime?, engines: EngineStore = EngineStore(),
-        inheritedEnvironment: [String: String] = ProcessInfo.processInfo.environment
+        inheritedEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+        d3dmetal: D3DMetalCopy? = D3DMetalStore().current
     ) {
         self.runtime = runtime
         self.engines = engines
         self.inheritedEnvironment = inheritedEnvironment
+        self.d3dmetal = d3dmetal
     }
 
     /// The Wine a bottle runs on, and its engine when it has one.
@@ -128,9 +132,17 @@ public struct WineController: Sendable {
         for bottle: Bottle, graphics: GraphicsMode? = nil, extra: [String: String] = [:]
     ) throws -> [String: String] {
         let c = try context(for: bottle)
+        if (graphics ?? bottle.settings.graphics) == .d3dmetal {
+            guard c.engine != nil else {
+                throw ProcessError("D3DMetal only works in a game bottle. Choose another graphics layer for “\(bottle.name)”.")
+            }
+            guard d3dmetal?.isUsable == true else {
+                throw ProcessError("“\(bottle.name)” is set to draw with D3DMetal, but no copy of Apple’s Game Porting Toolkit has been added. Add it in \(AppInfo.name) › Settings, or choose another graphics layer.")
+            }
+        }
         return WineEnvironment.forBottle(
             prefix: bottle.prefix, settings: bottle.settings, runtime: c.runtime, engine: c.engine,
-            graphics: graphics, extra: extra, inherited: inheritedEnvironment)
+            graphics: graphics, extra: extra, inherited: inheritedEnvironment, d3dmetal: d3dmetal)
     }
 
     // MARK: Creating and settings
@@ -197,11 +209,12 @@ public struct WineController: Sendable {
     /// Runs `wine <arguments>` in the bottle to completion.
     public func run(
         _ bottle: Bottle, _ arguments: [String], workingDirectory: URL? = nil,
-        timeout: TimeInterval = 120, graphics: GraphicsMode? = nil, output: Output? = nil
+        timeout: TimeInterval = 120, graphics: GraphicsMode? = nil, extraEnvironment: [String: String] = [:],
+        output: Output? = nil
     ) async throws -> ProcessResult {
         try await ProcessRunner.runAsync(
             try context(for: bottle).runtime.wine, arguments,
-            environment: try environment(for: bottle, graphics: graphics),
+            environment: try environment(for: bottle, graphics: graphics, extra: extraEnvironment),
             workingDirectory: workingDirectory ?? defaultDirectory(bottle), timeout: timeout, onOutput: output)
     }
 
